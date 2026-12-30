@@ -1,0 +1,41 @@
+# Fast Menú
+
+App para preparar el menú del día y la carta de postres de El Portillo. Es una app web instalable: el mismo proyecto funciona en Android y en iPhone, sin tiendas de aplicaciones, y también sin conexión una vez abierta.
+
+## Dirección de la app
+
+https://victorgutierrezsego.github.io/FastMenu/
+
+Para publicar un cambio, sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y en los móviles se ve al cerrarla y volver a abrirla una o dos veces.
+
+Son públicos el código, el logo y los diseños. La app empieza sin platos; los que añadas se guardan solo en tu móvil.
+
+## Instalarla en el móvil
+
+- **Android:** abre la dirección en Chrome, menú ⋮ → **Añadir a pantalla de inicio** → **Instalar**.
+- **iPhone:** abre la dirección en Safari, botón Compartir → **Añadir a pantalla de inicio**.
+
+Instálala antes de meter los platos. En iPhone, la app instalada no comparte datos con Safari.
+
+## Uso
+
+- **☰** abre las opciones: editar primeros, segundos, postres, tartas y precio, y descargar e imprimir.
+- Los platos marcados salen en el menú. Los desmarcados se conservan para otro día.
+- La papelera elimina el plato de la lista; puedes deshacerlo durante unos segundos.
+- Los postres y las tartas son los mismos en el menú del día y en la carta.
+- Escribe las tartas con el nombre completo («Tarta de queso»). En el menú, bajo «Tartas», sale solo «Queso».
+- El PDF es un folio A4 apaisado con dos copias A5 y una guía para cortar por la mitad. Imprime en horizontal y al 100 %.
+- La letra se reduce sola si hay muchos platos, para que todo quepa.
+- La carta de postres se reparte en dos columnas.
+
+## Ten en cuenta
+
+Los datos no se sincronizan entre móviles, y se pierden si desinstalas la app o borras los datos del navegador.
+
+## Probarla en el ordenador
+
+Desde esta carpeta, ejecuta `python -m http.server 8137` y abre `http://localhost:8137`. Abrir `index.html` con doble clic no funciona.
+
+## Tipografías
+
+DM Sans, Crimson Text, Cardo y Oooh Baby, de Google Fonts, con licencia SIL Open Font License 1.1.
