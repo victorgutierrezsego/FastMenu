@@ -6,7 +6,7 @@ App para preparar el menú del día y la carta de postres de El Portillo. Es una
 
 https://victorgutierrezsego.github.io/FastMenu/
 
-Para publicar un cambio, sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y en los móviles se ve al cerrarla y volver a abrirla una o dos veces.
+Para publicar un cambio, sube el número de `CACHE` en `sw.js` y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y en los móviles se ve al cerrarla y volver a abrirla una o dos veces.
 
 Son públicos el código, el logo y los diseños. La app empieza sin platos; los que añadas se guardan solo en tu móvil.
 
@@ -27,10 +27,11 @@ Instálala antes de meter los platos. En iPhone, la app instalada no comparte da
 - El PDF es un folio A4 apaisado con dos copias A5 y una guía para cortar por la mitad. Imprime en horizontal y al 100 %.
 - La letra se reduce sola si hay muchos platos, para que todo quepa.
 - La carta de postres se reparte en dos columnas.
+- **Copiar platos a otro móvil** crea un mensaje con todos los platos y el precio. En el otro móvil se pega en esa misma pantalla, y se elige entre añadir los que faltan o sustituirlos todos.
 
 ## Ten en cuenta
 
-Los datos no se sincronizan entre móviles, y se pierden si desinstalas la app o borras los datos del navegador.
+Los datos no se sincronizan solos entre móviles: «Copiar platos» hace una copia en ese momento. Se pierden si desinstalas la app o borras los datos del navegador.
 
 ## Probarla en el ordenador
 

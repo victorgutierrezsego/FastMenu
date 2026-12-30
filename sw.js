@@ -1,9 +1,11 @@
-// Permite usar la app sin conexión. Responde con la copia guardada y la
-// actualiza en segundo plano: los cambios publicados se ven al reabrir la app.
-const CACHE = 'fastmenu-v2';
+// Permite usar la app sin conexión. Al publicar un cambio hay que subir el
+// número de CACHE: el móvil descarga entonces todos los archivos juntos y
+// estrena la versión nueva la siguiente vez que se abre la app.
+const CACHE = 'fastmenu-v3';
 const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/document.js',
+  'js/motion.js', 'js/transfer.js',
   'img/logo.png', 'img/menu-fondo.jpg', 'img/carta-fondo.jpg',
   'img/titulo-1.png', 'img/titulo-2.png', 'img/titulo-3.png',
   'fonts/DMSans-Regular.ttf', 'fonts/Cardo-Bold.ttf', 'fonts/OoohBaby.ttf',
@@ -13,7 +15,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -25,11 +27,11 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const { request } = e;
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
+  // En el ordenador de pruebas se usan siempre los archivos recién guardados
+  const testing = ['localhost', '127.0.0.1'].includes(location.hostname);
   const key = request.mode === 'navigate' ? './' : request;
-  const fresh = fetch(request.url, { cache: 'no-cache' }).then(async (res) => {
-    if (res.ok) await (await caches.open(CACHE)).put(key, res.clone());
-    return res;
-  });
-  e.waitUntil(fresh.catch(() => {}));
-  e.respondWith(caches.open(CACHE).then((c) => c.match(key)).then((hit) => hit || fresh));
+  const saved = () => caches.open(CACHE).then((c) => c.match(key));
+  e.respondWith(testing
+    ? fetch(request.url, { cache: 'no-cache' }).catch(saved)
+    : saved().then((hit) => hit || fetch(request)));
 });
