@@ -1,7 +1,7 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=4';
+import { state, active, priceNumber } from './store.js?v=5';
 
 const W = 1754;
 const H = 2480;
@@ -69,8 +69,8 @@ function columns(rows) {
 }
 
 /** Reduce la escala hasta que `build(escala)` quepa en el alto disponible. */
-function fit(build, space) {
-  let s = 1;
+function fit(build, space, max = 1) {
+  let s = max;
   let out = build(s);
   while (out.height > space && s > 0.2) {
     s -= 0.02;
@@ -85,7 +85,7 @@ const MENU_TOP = 464;
 const MENU_BOTTOM = 2100;
 
 function buildMenu(ctx, sections, s) {
-  const p = Math.max(0.6, s); // los rótulos se reducen menos que el texto
+  const p = Math.min(1.1, Math.max(0.6, s)); // los rótulos se reducen menos que el texto
   const size = 68.8 * s;
   const pitch = 81.4 * s;
   const ops = [];
@@ -93,7 +93,7 @@ function buildMenu(ctx, sections, s) {
 
   const block = (names) => {
     ctx.font = FONTS.dish(size);
-    const { tall, left, right } = columns(names.map((n) => wrap(ctx, n, 740)));
+    const { tall, left, right } = columns(names.map((n) => wrap(ctx, n, s > 1 ? 700 : 740)));
     [[left, 95], [right, 895]].forEach(([rows, x]) => {
       let ty = y;
       for (const lines of rows) {
@@ -106,7 +106,7 @@ function buildMenu(ctx, sections, s) {
         });
         for (const line of lines) {
           const at = ty;
-          ops.push((dy) => put(ctx, line, x + 33, at + dy, FONTS.dish(size), INK, 'left', 760));
+          ops.push((dy) => put(ctx, line, x + 33 * Math.max(1, s), at + dy, FONTS.dish(size), INK, 'left', 760));
           ty += pitch;
         }
       }
@@ -181,9 +181,14 @@ function drawPrice(ctx) {
 }
 
 async function drawMenu(ctx) {
-  const [back, t1, t2, t3] = await Promise.all(
-    ['menu-fondo.jpg', 'titulo-1.png', 'titulo-2.png', 'titulo-3.png'].map(image));
-  ctx.drawImage(back, 0, 0);
+  ctx.drawImage(await image('menu-fondo.jpg'), 0, 0);
+  await menuBody(ctx, MENU_TOP, MENU_BOTTOM);
+  drawPrice(ctx);
+}
+
+/** Los platos, entre dos alturas; `max` es cuánto puede crecer la letra. */
+async function menuBody(ctx, top, bottom, max) {
+  const [t1, t2, t3] = await Promise.all(['titulo-1.png', 'titulo-2.png', 'titulo-3.png'].map(image));
   const names = (list) => active(list).map((d) => d.name);
   const sections = [
     { img: t1, names: names('primeros'), cakes: [] },
@@ -191,16 +196,15 @@ async function drawMenu(ctx) {
     { img: t3, names: names('postres'), cakes: names('tartas').map(cakeName) },
   ].filter((x) => x.names.length || x.cakes.length);
 
-  const { ops, free } = fit((s) => buildMenu(ctx, sections, s), MENU_BOTTOM - MENU_TOP);
+  const { ops, free } = fit((s) => buildMenu(ctx, sections, s), bottom - top, max);
   // El espacio sobrante se reparte entre secciones, con un tope
   const gap = Math.min(free / (sections.length + 1), 90);
-  const start = MENU_TOP + Math.min((free - gap * (sections.length - 1)) / 2, 160);
+  const start = top + Math.min((free - gap * (sections.length - 1)) / 2, 160);
   let dy = start;
   for (const op of ops) {
     if (typeof op === 'function') op(dy);
     else dy = start + op.section * gap;
   }
-  drawPrice(ctx);
 }
 
 /* ---------- Carta de postres ---------- */
@@ -252,18 +256,25 @@ function buildCarta(ctx, groups, s, extra = 0) {
 
 async function drawCarta(ctx) {
   ctx.drawImage(await image('carta-fondo.jpg'), 0, 0);
+  cartaBody(ctx, CARTA_TOP, CARTA_BOTTOM);
+}
+
+function cartaBody(ctx, top, bottom, max) {
   const groups = [['POSTRES', 'postres'], ['TARTAS', 'tartas']]
     .map(([title, list]) => ({ title, names: active(list).map((d) => d.name) }))
     .filter((g) => g.names.length);
-  const space = CARTA_BOTTOM - CARTA_TOP;
+  const space = bottom - top;
   let scale;
-  const { free, count } = fit((s) => { scale = s; return buildCarta(ctx, groups, s); }, space);
+  const { free, count } = fit((s) => { scale = s; return buildCarta(ctx, groups, s); }, space, max);
   // Con pocos postres, el espacio sobrante se reparte entre las filas
   const { ops, height } = buildCarta(ctx, groups, scale, Math.min(free / count, 70));
-  const dy = CARTA_TOP + Math.min(Math.max(0, space - height) / 2, 200);
+  const dy = top + Math.min(Math.max(0, space - height) / 2, 200);
   ops.forEach((op) => op(dy));
 }
+
 /* ---------- Salida ---------- */
+
+const loadFonts = () => Promise.all(Object.values(FONTS).map((f) => document.fonts.load(f(20), 'Añ1€')));
 
 function canvasOf(width, height) {
   const canvas = document.createElement('canvas');
@@ -284,7 +295,7 @@ async function jpeg(canvas) {
  * para verla en pantalla, y `sheet`, el A4 apaisado con dos copias.
  */
 export async function renderDocument(doc) {
-  await Promise.all(Object.values(FONTS).map((f) => document.fonts.load(f(20), 'Añ1€')));
+  await loadFonts();
   const [page, ctx] = canvasOf(W, H);
   await (doc === 'menu' ? drawMenu : drawCarta)(ctx);
 
@@ -301,6 +312,94 @@ export async function renderDocument(doc) {
   sctx.stroke();
   return { page: await jpeg(page), sheet: await jpeg(sheet) };
 }
+
+/* ---------- Historia de Instagram ---------- */
+
+const SW = 1080;
+const SH = 1920;
+const K = SW / W; // la hoja, al ancho de la historia
+
+/** Copia un adorno del fondo con los bordes difuminados, para que no se note el recorte. */
+function piece(ctx, back, sx, sy, w, h, dy, soft) {
+  const [part, pctx] = canvasOf(w, h);
+  pctx.drawImage(back, sx, sy, w, h, 0, 0, w, h);
+  pctx.globalCompositeOperation = 'destination-in';
+  // Solo se difuminan los lados que no tocan el borde de la hoja
+  const fade = (x1, y1, on) => {
+    if (!on[0] && !on[1]) return;
+    const g = pctx.createLinearGradient(0, 0, x1, y1);
+    const t = soft / (x1 || y1);
+    g.addColorStop(0, on[0] ? 'transparent' : '#000');
+    g.addColorStop(t, '#000');
+    g.addColorStop(1 - t, '#000');
+    g.addColorStop(1, on[1] ? 'transparent' : '#000');
+    pctx.fillStyle = g;
+    pctx.fillRect(0, 0, w, h);
+  };
+  fade(w, 0, [sx > 0, sx + w < W]);
+  fade(0, h, [sy > 0, sy + h < H]);
+  ctx.drawImage(part, sx, sy + dy);
+  part.width = part.height = 0;
+}
+
+function ornament(ctx, y) {
+  ctx.fillStyle = GOLD;
+  for (const side of [-1, 1]) ctx.fillRect(W / 2 + (side < 0 ? -310 : 60), y - 2, 250, 4);
+  ctx.beginPath();
+  ctx.moveTo(W / 2, y - 18);
+  ctx.lineTo(W / 2 + 18, y);
+  ctx.lineTo(W / 2, y + 18);
+  ctx.lineTo(W / 2 - 18, y);
+  ctx.fill();
+}
+
+function today() {
+  const text = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+/**
+ * Imagen vertical para historias (1080 × 1920), con la letra más grande que en
+ * papel. Deja unos 200 px libres arriba y abajo, donde Instagram pone sus
+ * botones. Se dibuja en las medidas de la hoja (`W` de ancho).
+ */
+export async function toStory(doc) {
+  const [back, logo] = await Promise.all([image('menu-fondo.jpg'), image('logo.png'), loadFonts()]);
+  const [canvas, ctx] = canvasOf(SW, SH);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.scale(K, K);
+  const full = SH / K;
+  ctx.drawImage(back, 0, 500, W, 1560, 0, 0, W, full);
+  piece(ctx, back, 0, 0, 260, 290, 0, 24);
+  piece(ctx, back, 1545, 0, 209, 260, 0, 24);
+  piece(ctx, back, 0, 2250, 180, 230, full - H, 24);
+  piece(ctx, back, 1595, 2290, 159, 190, full - H, 24);
+
+  const wide = 790;
+  ctx.drawImage(logo, (W - wide) / 2, 325, wide, (wide * logo.height) / logo.width);
+  put(ctx, doc === 'menu' ? 'MENÚ DEL DÍA' : 'CARTA DE POSTRES', W / 2, 690, FONTS.title(doc === 'menu' ? 158 : 146), GREEN, 'center', 1500);
+
+  if (doc === 'menu') {
+    put(ctx, today(), W / 2, 800, FONTS.script(104), GOLD, 'center', 1400);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(today(), W / 2, 800, 1400);
+    const down = 360; // el precio y su texto, más abajo que en la hoja
+    await menuBody(ctx, 850, 2090 + down, 1.35);
+    piece(ctx, back, 540, 2105, 674, 285, down, 14);
+    ctx.translate(0, down);
+    drawPrice(ctx);
+  } else {
+    ornament(ctx, 780);
+    cartaBody(ctx, 850, 2640, 1.4);
+    ornament(ctx, 2760);
+  }
+  return jpeg(canvas);
+}
+
+/* ---------- PDF ---------- */
+
 /** Envuelve el JPEG en un PDF A4 apaisado de una página. */
 export async function toPdf(jpeg) {
   const enc = new TextEncoder();

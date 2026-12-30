@@ -1,9 +1,9 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay,
-} from './store.js?v=4';
-import { renderDocument, toPdf } from './document.js?v=4';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=4';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=4';
+} from './store.js?v=5';
+import { renderDocument, toPdf, toStory } from './document.js?v=5';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=5';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=5';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -26,6 +26,8 @@ const ICONS = {
   help: 'M12 3a9 9 0 100 18 9 9 0 000-18M9.6 9.6a2.5 2.5 0 114 2c-1 .7-1.6 1.1-1.6 2.1M12 16.8v.1',
   move: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  sort: 'M5 9h14M5 15h14',
+  photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5v.1',
   share: 'M12 15V4M8 7l4-4 4 4M7 11H5v9h14v-9h-2',
 };
 
@@ -155,16 +157,18 @@ function viewHome() {
 
 /* ---------- Vista del menú / carta ---------- */
 
+const FILE_NAME = { menu: 'menu-del-dia', carta: 'carta-de-postres' };
+
 // Último resultado de cada documento: si nada ha cambiado, se muestra al momento.
 const made = {};
-const current = { sheet: null };
+const current = { pdf: null };
 const paper = (...content) => h('div', { className: 'paper' }, ...content);
 
 function viewDocument(doc) {
   const { title, lists } = DOCS[doc];
   const hasDishes = lists.some((l) => active(l).length);
   const area = h('main', { className: 'preview' });
-  current.sheet = null;
+  current.pdf = null;
 
   app.replaceChildren(
     h('header', { className: 'bar' },
@@ -186,11 +190,15 @@ function viewDocument(doc) {
     return;
   }
 
+  app.append(h('div', { className: 'dock' }, h('div', { className: 'row' },
+    h('button', { type: 'button', className: 'btn', onclick: () => printDocument(doc) }, icon('print'), 'Imprimir'),
+    h('button', { type: 'button', className: 'btn main', onclick: () => openStory(doc) }, icon('photo'), 'Instagram'))));
+
   const id = renderId;
-  const key = JSON.stringify([state.lists, state.settings]);
+  const key = JSON.stringify([state.lists, state.settings, isoDay()]);
   // Se reutiliza la misma imagen: crear otra la dejaría en blanco un instante
-  const show = ({ img, sheet: a4, sheetUrl }) => {
-    current.sheet = a4;
+  const show = ({ img, pdf, sheetUrl }) => {
+    current.pdf = pdf;
     if (printImg.src !== sheetUrl) printImg.src = sheetUrl;
     return img;
   };
@@ -207,7 +215,8 @@ function viewDocument(doc) {
     if (!result || id !== renderId) return;
     const url = URL.createObjectURL(result.page);
     const img = h('img', { src: url, alt: '' });
-    await img.decode();
+    // El PDF queda listo de antemano: iOS exige que compartir ocurra justo en el toque
+    const [pdf] = await Promise.all([toPdf(result.sheet), img.decode()]);
     if (id !== renderId) {
       URL.revokeObjectURL(url);
       return;
@@ -218,7 +227,7 @@ function viewDocument(doc) {
     made[doc] = {
       key,
       img,
-      sheet: result.sheet,
+      pdf: new File([pdf], `${FILE_NAME[doc]}-${isoDay()}.pdf`, { type: 'application/pdf' }),
       url,
       sheetUrl: URL.createObjectURL(result.sheet),
     };
@@ -257,56 +266,88 @@ function openOptions(doc, hasDishes) {
 const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
-async function openPdf(doc) {
-  if (!current.sheet) {
-    await sheet.close();
+function download(file) {
+  const url = URL.createObjectURL(file);
+  const a = h('a', { href: url, download: file.name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  sheet.close();
+}
+
+async function share(data) {
+  try {
+    await navigator.share(data);
+    sheet.close();
+  } catch (e) {
+    if (e.name !== 'AbortError') toast('No se ha podido compartir. Vuelve a intentarlo.');
+  }
+}
+
+/** El PDF ya preparado; si todavía se está dibujando, avisa. */
+function readyPdf() {
+  if (!current.pdf) {
+    sheet.close();
     toast('La imagen aún se está preparando. Prueba en un segundo.');
+  }
+  return current.pdf;
+}
+
+const canShareFile = (file) => !!navigator.canShare?.({ files: [file] });
+const sharePdf = (doc, file) => share({ files: [file], title: DOCS[doc].title });
+
+async function printDocument(doc) {
+  const file = readyPdf();
+  if (!file) return;
+  // En la app instalada, iOS ignora window.print(): se imprime desde su menú de compartir
+  if (isApple && canShareFile(file)) {
+    sharePdf(doc, file);
     return;
   }
-  // El PDF se prepara antes de mostrar los botones: iOS exige que
-  // compartir ocurra justo en el toque.
-  const pdf = await toPdf(current.sheet);
-  const name = doc === 'menu' ? `menu-del-dia-${isoDay()}.pdf` : `carta-de-postres-${isoDay()}.pdf`;
-  const file = new File([pdf], name, { type: 'application/pdf' });
-  const canShare = navigator.canShare?.({ files: [file] });
+  await sheet.close();
+  window.print();
+}
 
-  const download = () => {
-    const url = URL.createObjectURL(file);
-    const a = h('a', { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    sheet.close();
-  };
-  const share = async () => {
-    try {
-      await navigator.share({ files: [file], title: DOCS[doc].title });
-      sheet.close();
-    } catch (e) {
-      if (e.name !== 'AbortError') toast('No se ha podido compartir. Prueba a descargarlo.');
-    }
-  };
-
-  // En la app instalada, iOS ignora window.print(): se imprime desde su menú de compartir
-  const shareToPrint = isApple && canShare;
-  const print = async () => {
-    if (shareToPrint) {
-      share();
-      return;
-    }
-    await sheet.close();
-    window.print();
-  };
-
+function openPdf(doc) {
+  const file = readyPdf();
+  if (!file) return;
+  const canShare = canShareFile(file);
   sheet.open(
     h('h2', {}, 'Descargar e imprimir'),
     h('p', { className: 'hint' }, 'Un folio A4 apaisado con dos copias A5, para cortar por la mitad.'),
     h('div', { className: 'stack' },
-      h('button', { type: 'button', className: 'btn main', onclick: download }, icon('down'), 'Descargar PDF'),
-      h('button', { type: 'button', className: 'btn', onclick: print }, icon('print'), 'Imprimir'),
-      shareToPrint && h('p', { className: 'hint' }, 'Se abre el menú de compartir. Desliza hacia abajo y elige «Imprimir».'),
-      canShare && h('button', { type: 'button', className: 'btn', onclick: share }, icon('share'), 'Compartir PDF')),
+      h('button', { type: 'button', className: 'btn main', onclick: () => download(file) }, icon('down'), 'Descargar PDF'),
+      h('button', { type: 'button', className: 'btn', onclick: () => printDocument(doc) }, icon('print'), 'Imprimir'),
+      isApple && canShare && h('p', { className: 'hint' }, 'Se abre el menú de compartir. Desliza hacia abajo y elige «Imprimir».'),
+      canShare && h('button', { type: 'button', className: 'btn', onclick: () => sharePdf(doc, file) }, icon('share'), 'Compartir PDF')),
+  );
+}
+
+async function openStory(doc) {
+  const id = renderId;
+  let file;
+  try {
+    // Preparada antes de mostrar el botón, igual que el PDF
+    file = new File([await toStory(doc)], `${FILE_NAME[doc]}-${isoDay()}.jpg`, { type: 'image/jpeg' });
+  } catch {
+    toast('No se ha podido crear la imagen. Vuelve a intentarlo.');
+    return;
+  }
+  if (id !== renderId) return;
+  const canShare = canShareFile(file);
+  const url = URL.createObjectURL(file);
+  const free = () => URL.revokeObjectURL(url);
+
+  // Sin título ni texto: con ellos, algunas apps no aceptan la imagen
+  sheet.open(
+    h('h2', {}, 'Compartir en Instagram'),
+    h('img', { className: 'story', src: url, alt: 'Así se verá la historia', width: 1080, height: 1920, onload: free, onerror: free }),
+    h('div', { className: 'stack' },
+      canShare && h('button', { type: 'button', className: 'btn main', onclick: () => share({ files: [file] }) }, icon('share'), 'Compartir imagen'),
+      canShare && h('p', { className: 'hint' }, 'En el menú que se abre, elige Instagram y después «Historia».'),
+      // En iPhone, el menú de compartir ya incluye «Guardar imagen» en Fotos
+      !(isApple && canShare) && h('button', { type: 'button', className: canShare ? 'btn' : 'btn main', onclick: () => download(file) }, icon('down'), 'Descargar imagen')),
   );
 }
 
@@ -341,6 +382,85 @@ function viewEdit(doc, list) {
     },
   }, 'Desmarcar todo');
 
+  const sort = h('button', {
+    type: 'button',
+    className: 'link',
+    onclick: () => {
+      const on = items.classList.toggle('sorting');
+      sort.textContent = on ? 'Listo' : 'Ordenar';
+    },
+  }, 'Ordenar');
+
+  /** Arrastra una fila con el dedo; las demás se apartan. */
+  function drag(e, row) {
+    if (items.querySelector('.dragging') || e.button) return;
+    e.preventDefault();
+    const { pointerId } = e;
+    const stop = new AbortController();
+    let y = e.clientY;
+    let from = y + window.scrollY;
+    row.classList.add('dragging');
+
+    // Se mueve siempre la fila vecina: si se moviera la que se arrastra, se perdería el gesto
+    const swapWith = (other, up) => {
+      if (up) row.after(other); else row.before(other);
+      from += up ? -other.offsetHeight : other.offsetHeight;
+      run(other, [{ transform: `translateY(${up ? -row.offsetHeight : row.offsetHeight}px)` }, { transform: 'none' }], 240);
+    };
+    const step = () => {
+      if (stop.signal.aborted) return;
+      if (!app.contains(row)) { stop.abort(); return; }
+      if (y < 130 && row.previousElementSibling) window.scrollBy(0, -9);
+      else if (y > window.innerHeight - 90 && row.nextElementSibling) window.scrollBy(0, 9);
+      let dy = y + window.scrollY - from;
+      while (row.nextElementSibling && dy > row.nextElementSibling.offsetHeight / 2) {
+        swapWith(row.nextElementSibling, false);
+        dy = y + window.scrollY - from;
+      }
+      while (row.previousElementSibling && dy < -row.previousElementSibling.offsetHeight / 2) {
+        swapWith(row.previousElementSibling, true);
+        dy = y + window.scrollY - from;
+      }
+      if (!row.nextElementSibling) dy = Math.min(dy, 0);
+      if (!row.previousElementSibling) dy = Math.max(dy, 0);
+      row.style.transform = `translateY(${dy}px)`;
+      requestAnimationFrame(step);
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      stop.abort();
+      const at = row.style.transform;
+      row.style.transform = '';
+      row.classList.remove('dragging');
+      if (at) run(row, [{ transform: at }, { transform: 'none' }], 220);
+      const all = state.lists[list];
+      const order = [...items.children].map((r) => r.dish);
+      if (order.length === all.length && order.some((d, i) => d !== all[i])) {
+        all.splice(0, all.length, ...order);
+        persist();
+      }
+    };
+    const opts = { signal: stop.signal };
+    window.addEventListener('pointermove', (ev) => { if (ev.pointerId === pointerId) y = ev.clientY; }, opts);
+    window.addEventListener('pointerup', end, opts);
+    window.addEventListener('pointercancel', end, opts);
+    step();
+  }
+
+  // Con teclado, las flechas mueven el plato una posición
+  function nudge(e, dish) {
+    const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const all = state.lists[list];
+    const at = all.indexOf(dish);
+    if (!all[at + by]) return;
+    [all[at], all[at + by]] = [all[at + by], all[at]];
+    persist();
+    draw();
+    items.children[at + by].querySelector('.mover').focus();
+  }
+
   // Tras "Deshacer" se puede estar ya en otra pantalla.
   const refresh = (dish) => (app.contains(items) ? draw(dish) : render());
 
@@ -364,6 +484,8 @@ function viewEdit(doc, list) {
       ? `${n} de ${all.length} en ${shared ? 'el menú y en la carta' : 'el menú'}`
       : `Todavía no hay ${title.toLowerCase()}.`;
     clear.hidden = n === 0;
+    sort.hidden = all.length < 2;
+    if (sort.hidden && items.classList.contains('sorting')) sort.click();
   }
 
   /** Pinta la lista; `fresh` es el plato que acaba de llegar y entra animado. */
@@ -380,7 +502,15 @@ function viewEdit(doc, list) {
             }),
             h('span', { className: 'name' }, dish.name)),
           iconBtn('edit', `Cambiar ${dish.name}`, () => editDish(dish)),
-          iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish, row))));
+          iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish, row)),
+          h('button', {
+            type: 'button',
+            className: 'icon-btn mover',
+            'aria-label': `Mover ${dish.name}`,
+            onpointerdown: (e) => drag(e, row),
+            onkeydown: (e) => nudge(e, dish),
+          }, icon('sort'))));
+      row.dish = dish;
       if (dish === fresh) freshRow = row;
       return row;
     }));
@@ -475,7 +605,7 @@ function viewEdit(doc, list) {
 
   const body = h('div', {},
     h('div', { className: 'edit-head' }, h('h1', {}, `Editar ${title.toLowerCase()}`), clear),
-    hint,
+    h('div', { className: 'edit-sub' }, hint, sort),
     h('div', { className: 'card' }, items, addRow, addBox));
   app.replaceChildren(editBar(parent), h('main', { className: 'edit' }, tabs, body));
   if (cameFrom) {
@@ -623,6 +753,11 @@ const HELP = [
     'Pulsa la papelera que hay junto al plato.',
     'Si te equivocas, pulsa «Deshacer» en el aviso de abajo. Desaparece a los pocos segundos.',
   ], 'Si solo quieres quitarlo hoy, desmárcalo en vez de eliminarlo.'],
+  ['Ordenar los platos', [
+    'Entra en el apartado, por ejemplo «Editar primeros», y pulsa «Ordenar».',
+    'Mantén el dedo en las dos rayas que hay junto al plato y arrástralo arriba o abajo.',
+    'Pulsa «Listo» cuando termines.',
+  ], 'Los platos salen en ese mismo orden en el papel y en Instagram. Cuando hay dos columnas, se llena primero la de la izquierda.'],
   ['Cambiar el precio', [
     'En «Menú del día», pulsa las tres rayas y elige «Editar precio».',
     'Escribe el precio, por ejemplo 13 o 13,50.',
@@ -635,11 +770,16 @@ const HELP = [
     'Marca lo que tengas y vuelve con la flecha.',
   ], 'Los postres y las tartas son los mismos en la carta y en el menú del día: si cambias uno, cambia en los dos. Escribe las tartas con el nombre completo, como «Tarta de queso»; en el menú saldrá solo «Queso».'],
   ['Descargar o imprimir', [
-    'Entra en el menú o en la carta, pulsa las tres rayas y elige «Descargar e imprimir PDF».',
-    'Pulsa «Descargar PDF» para guardarlo o «Imprimir» para sacarlo por la impresora. En el móvil también puede salir «Compartir PDF», para enviarlo.',
+    'Entra en el menú o en la carta y pulsa «Imprimir», abajo.',
+    'Si prefieres guardar el PDF o enviarlo, pulsa las tres rayas y elige «Descargar e imprimir PDF».',
     'Imprime en A4, en horizontal y al 100 %.',
     'Corta el folio por la línea de puntos: salen dos copias iguales en A5.',
   ], 'En iPhone y iPad, «Imprimir» abre el menú de compartir: desliza hacia abajo y elige «Imprimir». La impresora tiene que ser compatible con AirPrint y estar en la misma wifi.'],
+  ['Publicar en Instagram', [
+    'Entra en el menú o en la carta y pulsa «Instagram», abajo.',
+    'Pulsa «Compartir imagen» y elige Instagram en el menú que se abre.',
+    'Elige «Historia» y publícala desde Instagram.',
+  ], 'El menú lleva la fecha de hoy. Si Instagram no aparece, guarda la imagen en el móvil y añádela a tu historia desde Instagram.'],
   ['Copiar los platos a otro móvil', [
     'En el móvil que ya tiene los platos, entra en «Copiar platos a otro móvil» desde la pantalla principal.',
     'Pulsa «Enviar platos» y mándalo, por ejemplo, por WhatsApp.',
