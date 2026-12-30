@@ -1,0 +1,337 @@
+// Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
+// y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
+// medidos sobre los diseños originales.
+import { state, active, priceNumber } from './store.js';
+
+const W = 1754;
+const H = 2480;
+const INK = '#1b1916';
+const GREEN = '#173625';
+const GOLD = '#b8893b';
+const CREAM = '#f9f0e1';
+
+const FONTS = {
+  dish: (px) => `400 ${px}px "DM Sans"`,
+  sweet: (px) => `400 ${px}px "Crimson Text"`,
+  italic: (px) => `italic 400 ${px}px "Crimson Text"`,
+  price: (px) => `700 ${px}px "Crimson Text"`,
+  title: (px) => `700 ${px}px Cardo`,
+  script: (px) => `400 ${px}px "Oooh Baby"`,
+};
+
+const images = {};
+function image(name) {
+  images[name] ??= new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => { delete images[name]; reject(new Error(name)); };
+    img.src = `img/${name}`;
+  });
+  return images[name];
+}
+
+function put(ctx, text, x, y, font, color, align = 'left', max) {
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.fillText(text, x, y, max);
+}
+
+// Palabras que no deben quedar colgando al final de una línea.
+const SMALL = /^(a|al|con|de|del|e|el|en|la|las|los|o|sin|y)$/i;
+
+function wrap(ctx, text, max) {
+  const lines = [];
+  let line = [];
+  for (const word of text.split(/\s+/)) {
+    if (line.length && ctx.measureText([...line, word].join(' ')).width > max) {
+      const carry = [];
+      while (line.length > 1 && SMALL.test(line.at(-1))) carry.unshift(line.pop());
+      lines.push(line.join(' '));
+      line = [...carry, word];
+    } else {
+      line.push(word);
+    }
+  }
+  lines.push(line.join(' '));
+  return lines;
+}
+
+/** Reparte en dos columnas lo más igualadas posible, en orden. */
+function columns(rows) {
+  const lines = (list) => list.reduce((n, r) => n + r.length, 0);
+  let best;
+  for (let i = rows.length; i >= 1; i -= 1) {
+    const tall = Math.max(lines(rows.slice(0, i)), lines(rows.slice(i)));
+    if (!best || tall < best.tall) best = { tall, left: rows.slice(0, i), right: rows.slice(i) };
+  }
+  return best;
+}
+
+/** Reduce la escala hasta que `build(escala)` quepa en el alto disponible. */
+function fit(build, space) {
+  let s = 1;
+  let out = build(s);
+  while (out.height > space && s > 0.2) {
+    s -= 0.02;
+    out = build(s);
+  }
+  return { ...out, free: Math.max(0, space - out.height) };
+}
+
+/* ---------- Menú del día ---------- */
+
+const MENU_TOP = 464;
+const MENU_BOTTOM = 2100;
+
+function buildMenu(ctx, sections, s) {
+  const p = Math.max(0.6, s); // los rótulos se reducen menos que el texto
+  const size = 68.8 * s;
+  const pitch = 81.4 * s;
+  const ops = [];
+  let y = 0;
+
+  const block = (names) => {
+    ctx.font = FONTS.dish(size);
+    const { tall, left, right } = columns(names.map((n) => wrap(ctx, n, 740)));
+    [[left, 95], [right, 895]].forEach(([rows, x]) => {
+      let ty = y;
+      for (const lines of rows) {
+        const dot = ty - 23 * s;
+        ops.push((dy) => {
+          ctx.fillStyle = GOLD;
+          ctx.beginPath();
+          ctx.arc(x, dot + dy, 10.5 * s, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        for (const line of lines) {
+          const at = ty;
+          ops.push((dy) => put(ctx, line, x + 33, at + dy, FONTS.dish(size), INK, 'left', 760));
+          ty += pitch;
+        }
+      }
+    });
+    y += pitch * (tall - 1);
+  };
+
+  sections.forEach(({ img, names, cakes }, i) => {
+    if (i) y += 31 * s;
+    y += 60 * p;
+    const center = y;
+    ops.push({ section: i });
+    ops.push((dy) => ctx.drawImage(img, (W - img.width * p) / 2, center - (img.height * p) / 2 + dy, img.width * p, img.height * p));
+    y += 48 * p + pitch;
+    if (names.length) block(names);
+    if (cakes.length) {
+      if (names.length) y += 87 * s;
+      const at = y;
+      ops.push((dy) => put(ctx, 'Tartas', 89, at + dy, FONTS.italic(76 * s), GOLD));
+      y += 82 * s;
+      block(cakes);
+    }
+  });
+  return { ops, height: y + 18 * s };
+}
+
+// En el menú, bajo el rótulo "Tartas", "Tarta de queso" se escribe "Queso".
+const cakeName = (name) => {
+  const short = name.replace(/^tarta (de |del |de la )/i, '');
+  return short[0].toUpperCase() + short.slice(1);
+};
+
+function drawPrice(ctx) {
+  const { price, note } = state.settings;
+  const number = priceNumber(price);
+  let size = 186;
+  const measure = () => {
+    ctx.font = FONTS.price(size);
+    const a = ctx.measureText(number).width;
+    ctx.font = FONTS.price(size * 0.84);
+    return { a, gap: size * 0.1, b: ctx.measureText('€').width };
+  };
+  let m = measure();
+  const full = m.a + m.gap + m.b;
+  if (full > 440) {
+    size *= 440 / full;
+    m = measure();
+  }
+  const x = W / 2 + 3 - (m.a + m.gap + m.b) / 2;
+  const y = 2338 - (186 - size) * 0.3;
+  put(ctx, number, x, y, FONTS.price(size), CREAM);
+  put(ctx, '€', x + m.a + m.gap, y, FONTS.price(size * 0.84), CREAM);
+
+  if (!note) return;
+  // Texto manuscrito entre dos rayas doradas, sin pisar las hojas de las esquinas
+  let px = 69;
+  ctx.font = FONTS.script(px);
+  const room = 1130;
+  const natural = ctx.measureText(note).width;
+  if (natural > room) px = Math.max(34, (px * room) / natural);
+  put(ctx, note, W / 2, 2426, FONTS.script(px), GOLD, 'center', room);
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = px * 0.03;
+  ctx.lineJoin = 'round';
+  ctx.strokeText(note, W / 2, 2426, room);
+  const half = Math.min(natural, room) / 2;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(W / 2 + side * (half + 85), 2408, 52, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+async function drawMenu(ctx) {
+  const [back, t1, t2, t3] = await Promise.all(
+    ['menu-fondo.jpg', 'titulo-1.png', 'titulo-2.png', 'titulo-3.png'].map(image));
+  ctx.drawImage(back, 0, 0);
+  const names = (list) => active(list).map((d) => d.name);
+  const sections = [
+    { img: t1, names: names('primeros'), cakes: [] },
+    { img: t2, names: names('segundos'), cakes: [] },
+    { img: t3, names: names('postres'), cakes: names('tartas').map(cakeName) },
+  ].filter((x) => x.names.length || x.cakes.length);
+
+  const { ops, free } = fit((s) => buildMenu(ctx, sections, s), MENU_BOTTOM - MENU_TOP);
+  // El espacio sobrante se reparte entre secciones, con un tope
+  const gap = Math.min(free / (sections.length + 1), 90);
+  const start = MENU_TOP + Math.min((free - gap * (sections.length - 1)) / 2, 160);
+  let dy = start;
+  for (const op of ops) {
+    if (typeof op === 'function') op(dy);
+    else dy = start + op.section * gap;
+  }
+  drawPrice(ctx);
+}
+
+/* ---------- Carta de postres ---------- */
+
+const CARTA_TOP = 600;
+const CARTA_BOTTOM = 2205;
+
+/** Texto centrado con las letras separadas (letterSpacing falta en iOS antiguos). */
+function spaced(ctx, text, y, px, gap) {
+  ctx.font = FONTS.title(px);
+  const widths = [...text].map((c) => ctx.measureText(c).width);
+  let x = (W - widths.reduce((a, b) => a + b, 0) - gap * (text.length - 1)) / 2;
+  [...text].forEach((c, i) => {
+    put(ctx, c, x, y, FONTS.title(px), GREEN);
+    x += widths[i] + gap;
+  });
+}
+
+// Dos columnas centradas, en orden de arriba abajo; `extra` separa las filas.
+function buildCarta(ctx, groups, s, extra = 0) {
+  const ops = [];
+  const size = 80 * s;
+  const inner = 80 * s; // entre líneas de un mismo postre
+  const pitch = 112 * s + extra;
+  let y = 0;
+  let count = 0;
+  groups.forEach(({ title, names }, i) => {
+    y += i ? 165 * s + extra : 57 * s;
+    const at = y;
+    ops.push((dy) => spaced(ctx, title, at + dy, 66 * s, 15 * s));
+    y += 7 * s;
+    ctx.font = FONTS.sweet(size);
+    const items = names.map((n) => wrap(ctx, n, 740));
+    const rows = Math.ceil(items.length / 2);
+    for (let r = 0; r < rows; r += 1) {
+      y += pitch;
+      const pair = [items[r], items[r + rows]];
+      pair.forEach((lines, col) => lines?.forEach((line, n) => {
+        const ty = y + n * inner;
+        const x = items.length === 1 ? W / 2 : W / 2 + (col ? 385 : -385);
+        ops.push((dy) => put(ctx, line, x, ty + dy, FONTS.sweet(size), INK, 'center', 750));
+      }));
+      y += (Math.max(...pair.map((l) => l?.length ?? 0)) - 1) * inner;
+    }
+    count += rows + (i ? 1 : 0);
+  });
+  return { ops, count, height: y + 26 * s };
+}
+
+async function drawCarta(ctx) {
+  ctx.drawImage(await image('carta-fondo.jpg'), 0, 0);
+  const groups = [['POSTRES', 'postres'], ['TARTAS', 'tartas']]
+    .map(([title, list]) => ({ title, names: active(list).map((d) => d.name) }))
+    .filter((g) => g.names.length);
+  const space = CARTA_BOTTOM - CARTA_TOP;
+  let scale;
+  const { free, count } = fit((s) => { scale = s; return buildCarta(ctx, groups, s); }, space);
+  // Con pocos postres, el espacio sobrante se reparte entre las filas
+  const { ops, height } = buildCarta(ctx, groups, scale, Math.min(free / count, 70));
+  const dy = CARTA_TOP + Math.min(Math.max(0, space - height) / 2, 200);
+  ops.forEach((op) => op(dy));
+}
+/* ---------- Salida ---------- */
+
+function canvasOf(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return [canvas, canvas.getContext('2d')];
+}
+
+async function jpeg(canvas) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  canvas.width = canvas.height = 0; // libera memoria en iOS
+  if (!blob) throw new Error('canvas');
+  return blob;
+}
+
+/**
+ * Devuelve el documento ('menu' | 'carta') en dos JPEG: `page`, la hoja A5
+ * para verla en pantalla, y `sheet`, el A4 apaisado con dos copias.
+ */
+export async function renderDocument(doc) {
+  await Promise.all(Object.values(FONTS).map((f) => document.fonts.load(f(20), 'Añ1€')));
+  const [page, ctx] = canvasOf(W, H);
+  await (doc === 'menu' ? drawMenu : drawCarta)(ctx);
+
+  const [sheet, sctx] = canvasOf(W * 2, H);
+  sctx.drawImage(page, 0, 0);
+  sctx.drawImage(page, W, 0);
+  // Guía de corte
+  sctx.strokeStyle = '#c4bcab';
+  sctx.lineWidth = 3;
+  sctx.setLineDash([18, 14]);
+  sctx.beginPath();
+  sctx.moveTo(W, 0);
+  sctx.lineTo(W, H);
+  sctx.stroke();
+  return { page: await jpeg(page), sheet: await jpeg(sheet) };
+}
+/** Envuelve el JPEG en un PDF A4 apaisado de una página. */
+export async function toPdf(jpeg) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const offsets = [];
+  let size = 0;
+  const add = (data) => {
+    const bytes = typeof data === 'string' ? enc.encode(data) : data;
+    parts.push(bytes);
+    size += bytes.length;
+  };
+  const obj = (body) => {
+    offsets.push(size);
+    add(`${offsets.length} 0 obj\n`);
+    [].concat(body).forEach(add);
+    add('\nendobj\n');
+  };
+
+  const image = new Uint8Array(await jpeg.arrayBuffer());
+  const content = 'q 841.89 0 0 595.28 0 0 cm /Im0 Do Q';
+  add('%PDF-1.4\n');
+  add(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+  obj('<< /Type /Catalog /Pages 2 0 R >>');
+  obj('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+  obj([`<< /Type /XObject /Subtype /Image /Width ${W * 2} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.length} >>\nstream\n`, image, '\nendstream']);
+  obj(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+
+  const xref = size;
+  add(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`);
+  offsets.forEach((o) => add(`${String(o).padStart(10, '0')} 00000 n \n`));
+  add(`trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
