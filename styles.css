@@ -131,6 +131,8 @@ button.icon-btn:active { transform: scale(.86); background: rgb(120 95 45 / .13)
 .edit-head h1 { font: 700 28px/1.2 var(--serif); }
 .hint { margin-bottom: 12px; color: var(--muted); font-size: 15px; }
 .edit-head + .hint { padding-inline: 4px; }
+.edit-sub { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: 6px; padding-inline: 4px; }
+.edit-sub .hint { margin: 0; }
 .link { min-height: 44px; padding: 0 4px; color: var(--accent); font-weight: 600; font-size: 15px; white-space: nowrap; transition: opacity .2s; }
 .link:active { opacity: .45; }
 
@@ -141,6 +143,11 @@ button.icon-btn:active { transform: scale(.86); background: rgb(120 95 45 / .13)
 .dish input:not(:checked) ~ .name { color: var(--muted); }
 .dish .icon-btn { color: var(--muted); width: 44px; }
 .dish svg { width: 21px; height: 21px; }
+.dish .mover { display: none; touch-action: none; cursor: grab; }
+.sorting { overflow-anchor: none; }
+.sorting .icon-btn:not(.mover) { display: none; }
+.sorting .mover { display: grid; width: 56px; }
+.dragging { position: relative; z-index: 1; background: #fff; box-shadow: 0 6px 22px rgb(70 50 15 / .28); }
 
 input[type="checkbox"] {
   -webkit-appearance: none;
@@ -213,6 +220,11 @@ dialog h2 { padding: 4px; font: 700 22px/1.25 var(--serif); margin-bottom: 6px; 
 .sheet-item:last-of-type { border-bottom: 0; }
 .sheet-item:disabled { color: var(--muted); cursor: default; }
 .sheet-item svg { color: var(--accent); }
+.dock { position: sticky; bottom: 0; z-index: 1; padding: 10px 16px calc(env(safe-area-inset-bottom) + 10px); background: rgb(250 245 235 / .8); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: 1px solid rgb(120 95 45 / .16); }
+.dock .row { max-width: 620px; margin-inline: auto; }
+.dock .btn { padding: 0 10px; }
+body:has(.dock) #toast { bottom: calc(env(safe-area-inset-bottom) + 88px); }
+.story { display: block; width: auto; height: min(42dvh, 400px); margin: 8px auto 16px; border-radius: 12px; box-shadow: 0 6px 20px rgb(40 30 10 / .25); }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stack .hint { margin: 2px 4px 0; }
 @media (min-width: 700px) { dialog { margin: auto; border-radius: 26px; } }
