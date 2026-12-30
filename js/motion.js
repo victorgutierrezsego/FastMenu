@@ -1,7 +1,6 @@
 // Animaciones. Todas se desactivan si el móvil tiene «Reducir movimiento».
 const EASE = 'cubic-bezier(.32,.72,0,1)'; // la curva de los paneles de iOS
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const root = document.documentElement;
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -31,26 +30,54 @@ export async function fold(el) {
 }
 
 let moving = Promise.resolve();
+let clearLast = () => {};
 
-/** Cambia de pantalla: 'push' entra por la derecha y 'pop' vuelve. */
+/**
+ * Cambia de pantalla: 'push' entra por la derecha y 'pop' vuelve. Se mueven las
+ * pantallas de verdad: la que sale pasa a una capa fija y conserva su
+ * desplazamiento, y la nueva ya responde a los toques mientras entra.
+ */
 export function changeScreen(direction, update, app) {
+  clearLast();
   if (!direction || calm.matches || document.hidden) {
     update();
+    moving = Promise.resolve();
     return;
   }
-  if (!document.startViewTransition) {
-    update();
-    const from = direction === 'push' ? 48 : -48;
-    moving = run(app, [{ transform: `translateX(${from}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }]);
-    return;
-  }
-  root.dataset.nav = direction;
-  const transition = document.startViewTransition(update);
-  transition.ready.catch(() => {});
-  const mine = Promise.race([transition.finished.catch(() => {}), wait(900)]).then(() => {
-    if (moving === mine) delete root.dataset.nav;
-  });
+  const push = direction === 'push';
+  const leaving = document.createElement('div');
+  leaving.className = `leaving ${push ? 'under' : 'over'}`;
+  leaving.inert = true;
+  const page = document.createElement('div');
+  page.className = 'screen';
+  const y = window.scrollY;
+  page.append(...app.childNodes);
+  leaving.append(page);
+  const shade = document.createElement('div');
+  shade.className = 'shade';
+  document.body.append(leaving, shade);
+  leaving.scrollTop = y;
+
+  update();
+  app.classList.add(push ? 'over' : 'under');
+
+  const time = 420;
+  const right = 'translate3d(100%,0,0)';
+  const left = 'translate3d(-28%,0,0)';
+  const still = 'translate3d(0,0,0)';
+  const mine = Promise.all([
+    run(app, [{ transform: push ? right : left }, { transform: still }], time),
+    run(leaving, [{ transform: still }, { transform: push ? left : right }], time),
+    run(shade, [{ opacity: push ? 0 : 1 }, { opacity: push ? 1 : 0 }], time),
+  ]).then(() => { if (moving === mine) clearLast(); });
   moving = mine;
+  clearLast = () => {
+    clearLast = () => {};
+    app.getAnimations().forEach((a) => a.cancel());
+    app.classList.remove('over', 'under');
+    leaving.remove();
+    shade.remove();
+  };
 }
 
 /** Para no hacer trabajo pesado mientras la pantalla se está moviendo. */
@@ -93,12 +120,6 @@ export function bottomSheet(sheet) {
     return mine;
   }
 
-  function closeNow() {
-    closing = null;
-    sheet.classList.remove('closing');
-    if (sheet.open) sheet.close();
-  }
-
   sheet.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
 
   // Tocar fuera lo cierra. Cuenta dónde empieza el toque: al soltar tras
@@ -136,5 +157,5 @@ export function bottomSheet(sheet) {
   sheet.addEventListener('pointerup', release);
   sheet.addEventListener('pointercancel', release);
 
-  return { open, close, closeNow };
+  return { open, close };
 }

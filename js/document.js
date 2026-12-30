@@ -1,7 +1,7 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js';
+import { state, active, priceNumber } from './store.js?v=4';
 
 const W = 1754;
 const H = 2480;

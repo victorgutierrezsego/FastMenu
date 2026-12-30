@@ -1,9 +1,9 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay,
-} from './store.js';
-import { renderDocument, toPdf } from './document.js';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js';
-import { toText, fromText, merge, replaceAll } from './transfer.js';
+} from './store.js?v=4';
+import { renderDocument, toPdf } from './document.js?v=4';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=4';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=4';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -78,8 +78,12 @@ function persist() {
 
 let depth = history.state?.depth ?? 0;
 
-async function go(hash) {
-  await sheet.close();
+// Al volver, cada pantalla aparece por donde se dejó. Lo hace la app, porque el
+// navegador movería la página antes de tiempo y se vería un salto.
+history.scrollRestoration = 'manual';
+
+function go(hash) {
+  history.replaceState({ ...history.state, y: window.scrollY }, '');
   depth += 1;
   history.pushState({ depth }, '', hash);
   render('push');
@@ -92,18 +96,20 @@ function back(parent) {
   if (depth) history.back();
   else swap(parent, 'pop');
 }
+let edgeTouch = -Infinity;
 window.addEventListener('popstate', (e) => {
   const to = history.state?.depth ?? 0;
   const direction = to < depth ? 'pop' : 'push';
   depth = to;
   // Al deslizar desde el borde, iOS ya hace su propia animación
-  render(e.hasUAVisualTransition ? null : direction);
+  const swiped = e.hasUAVisualTransition || performance.now() - edgeTouch < 1500;
+  render(swiped ? null : direction, history.state?.y);
 });
 
 let renderId = 0;
-function render(direction) {
+function render(direction, y = 0) {
   renderId += 1;
-  sheet.closeNow();
+  sheet.close();
   changeScreen(direction, () => {
     const [, page, arg, list] = location.hash.split('/');
     if (page === 'ver' && DOCS[arg]) viewDocument(arg);
@@ -112,7 +118,7 @@ function render(direction) {
     else if (page === 'copiar') viewCopy();
     else if (page === 'ayuda') viewHelp();
     else viewHome();
-    window.scrollTo(0, 0);
+    window.scrollTo(0, y);
   }, app);
 }
 
@@ -182,33 +188,41 @@ function viewDocument(doc) {
 
   const id = renderId;
   const key = JSON.stringify([state.lists, state.settings]);
-  const show = ({ url, sheet: a4, sheetUrl, alt }) => {
+  // Se reutiliza la misma imagen: crear otra la dejaría en blanco un instante
+  const show = ({ img, sheet: a4, sheetUrl }) => {
     current.sheet = a4;
-    printImg.src = sheetUrl;
-    return h('img', { src: url, alt });
+    if (printImg.src !== sheetUrl) printImg.src = sheetUrl;
+    return img;
   };
   if (made[doc]?.key === key) {
     area.append(paper(show(made[doc])));
     return;
   }
   // Mientras se prepara se ve la versión anterior, o una hoja en blanco
-  const holder = made[doc] ? paper(h('img', { src: made[doc].url, alt: '' })) : paper();
+  const holder = made[doc] ? paper(made[doc].img) : paper();
   holder.classList.add('waiting');
   area.append(holder);
 
-  settled().then(() => (id === renderId ? renderDocument(doc) : null)).then((result) => {
+  settled().then(() => (id === renderId ? renderDocument(doc) : null)).then(async (result) => {
     if (!result || id !== renderId) return;
+    const url = URL.createObjectURL(result.page);
+    const img = h('img', { src: url, alt: '' });
+    await img.decode();
+    if (id !== renderId) {
+      URL.revokeObjectURL(url);
+      return;
+    }
     const old = made[doc];
     const dishes = lists.flatMap((l) => active(l).map((d) => d.name)).join(', ');
+    img.alt = `${title}: ${dishes}`;
     made[doc] = {
       key,
+      img,
       sheet: result.sheet,
-      url: URL.createObjectURL(result.page),
+      url,
       sheetUrl: URL.createObjectURL(result.sheet),
-      alt: `${title}: ${dishes}`,
     };
-    const img = show(made[doc]);
-    holder.append(img);
+    holder.append(show(made[doc]));
     holder.classList.remove('waiting');
     run(img, [{ opacity: 0 }, { opacity: 1 }], 420).then(() => {
       holder.replaceChildren(img);
@@ -238,6 +252,10 @@ function openOptions(doc, hasDishes) {
     sheetItem('down', 'Descargar e imprimir PDF', () => openPdf(doc), !hasDishes),
   );
 }
+
+// Los iPad recientes se presentan como un Mac, pero con pantalla táctil
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 async function openPdf(doc) {
   if (!current.sheet) {
@@ -270,12 +288,24 @@ async function openPdf(doc) {
     }
   };
 
+  // En la app instalada, iOS ignora window.print(): se imprime desde su menú de compartir
+  const shareToPrint = isApple && canShare;
+  const print = async () => {
+    if (shareToPrint) {
+      share();
+      return;
+    }
+    await sheet.close();
+    window.print();
+  };
+
   sheet.open(
     h('h2', {}, 'Descargar e imprimir'),
     h('p', { className: 'hint' }, 'Un folio A4 apaisado con dos copias A5, para cortar por la mitad.'),
     h('div', { className: 'stack' },
       h('button', { type: 'button', className: 'btn main', onclick: download }, icon('down'), 'Descargar PDF'),
-      h('button', { type: 'button', className: 'btn', onclick: async () => { await sheet.close(); window.print(); } }, icon('print'), 'Imprimir'),
+      h('button', { type: 'button', className: 'btn', onclick: print }, icon('print'), 'Imprimir'),
+      shareToPrint && h('p', { className: 'hint' }, 'Se abre el menú de compartir. Desliza hacia abajo y elige «Imprimir».'),
       canShare && h('button', { type: 'button', className: 'btn', onclick: share }, icon('share'), 'Compartir PDF')),
   );
 }
@@ -312,7 +342,7 @@ function viewEdit(doc, list) {
   }, 'Desmarcar todo');
 
   // Tras "Deshacer" se puede estar ya en otra pantalla.
-  const refresh = (dish) => (items.isConnected ? draw(dish) : render());
+  const refresh = (dish) => (app.contains(items) ? draw(dish) : render());
 
   async function remove(dish, row) {
     const all = state.lists[list];
@@ -338,6 +368,7 @@ function viewEdit(doc, list) {
 
   /** Pinta la lista; `fresh` es el plato que acaba de llegar y entra animado. */
   function draw(fresh) {
+    let freshRow;
     items.replaceChildren(...state.lists[list].map((dish) => {
       const row = h('li', {},
         h('div', { className: 'dish' },
@@ -350,9 +381,10 @@ function viewEdit(doc, list) {
             h('span', { className: 'name' }, dish.name)),
           iconBtn('edit', `Cambiar ${dish.name}`, () => editDish(dish)),
           iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish, row))));
-      if (dish === fresh) requestAnimationFrame(() => unfold(row));
+      if (dish === fresh) freshRow = row;
       return row;
     }));
+    if (freshRow) unfold(freshRow);
     update();
   }
 
@@ -389,6 +421,7 @@ function viewEdit(doc, list) {
       addBox.hidden = false;
       addForm.elements.name.focus(); // antes de animar: iOS solo abre el teclado en el toque
       unfold(addBox);
+      follow();
     },
   }, icon('add'), `Añadir ${one} ${fem ? 'nueva' : 'nuevo'}`);
   const addForm = h('form', {
@@ -409,14 +442,24 @@ function viewEdit(doc, list) {
       draw(existing ? null : dish);
       addForm.reset();
       addForm.elements.name.focus();
-      addForm.scrollIntoView({ block: 'nearest' });
+      follow();
     },
   },
   field(`Nombre ${fem ? 'de la' : 'del'} ${one}`, { name: 'name', placeholder: example, required: true, maxLength: 120, enterKeyHint: 'done' }),
   h('div', { className: 'row' },
     h('button', { type: 'button', className: 'btn', onclick: async () => { await fold(addBox); addRow.hidden = false; } }, 'Cerrar'),
     h('button', { className: 'btn main' }, 'Añadir')));
-  const addBox = h('div', { hidden: true }, addForm);
+  const addBox = h('div', { className: 'add-box', hidden: true }, addForm);
+  // Mientras se abre la fila o el formulario, lo mantiene entero a la vista
+  const follow = () => {
+    const end = performance.now() + 420;
+    const step = () => {
+      addBox.scrollIntoView({ block: 'nearest' });
+      if (performance.now() < end && app.contains(addBox)) requestAnimationFrame(step);
+    };
+    step();
+    setTimeout(() => addBox.scrollIntoView({ block: 'nearest' }), 440);
+  };
 
   const all = DOCS[doc].lists;
   const at = all.indexOf(list);
@@ -535,7 +578,6 @@ function confirmCopy(data) {
     const before = structuredClone(state);
     const text = change();
     persist();
-    await sheet.close();
     back('#/');
     toast(text, () => { Object.assign(state, before); persist(); render(); });
   };
@@ -597,7 +639,7 @@ const HELP = [
     'Pulsa «Descargar PDF» para guardarlo o «Imprimir» para sacarlo por la impresora. En el móvil también puede salir «Compartir PDF», para enviarlo.',
     'Imprime en A4, en horizontal y al 100 %.',
     'Corta el folio por la línea de puntos: salen dos copias iguales en A5.',
-  ], 'Si «Imprimir» no funciona en un iPhone, pulsa «Compartir PDF» y elige «Imprimir».'],
+  ], 'En iPhone y iPad, «Imprimir» abre el menú de compartir: desliza hacia abajo y elige «Imprimir». La impresora tiene que ser compatible con AirPrint y estar en la misma wifi.'],
   ['Copiar los platos a otro móvil', [
     'En el móvil que ya tiene los platos, entra en «Copiar platos a otro móvil» desde la pantalla principal.',
     'Pulsa «Enviar platos» y mándalo, por ejemplo, por WhatsApp.',
@@ -635,10 +677,27 @@ function viewHelp() {
 /* ---------- Arranque ---------- */
 
 // iOS solo aplica el efecto de pulsación si hay un gesto táctil escuchando
-document.addEventListener('touchstart', () => {}, { passive: true });
+document.addEventListener('touchstart', (e) => {
+  const { clientX } = e.touches[0];
+  if (clientX < 28 || clientX > window.innerWidth - 28) edgeTouch = performance.now();
+  else edgeTouch = -Infinity;
+}, { passive: true });
 document.body.classList.add('starting');
 setTimeout(() => document.body.classList.remove('starting'), 1200);
 render();
 
 navigator.storage?.persist?.().catch(() => {});
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+
+// Versión nueva: se busca al volver a la app y se estrena al salir de ella, solo
+// desde la pantalla principal para no perder algo a medio escribir.
+if (navigator.serviceWorker) {
+  let fresh = false;
+  const hadVersion = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = hadVersion; });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) reg.update().catch(() => {});
+      else if (fresh && location.hash.length < 3) location.reload();
+    });
+  }).catch(() => {});
+}

@@ -4,7 +4,7 @@
 //   PRIMEROS
 //   ✓ Plato en uso
 //   ○ Plato guardado, sin marcar
-import { LISTS, state, sameName } from './store.js';
+import { LISTS, state, sameName } from './store.js?v=4';
 
 const ON = '✓';
 const OFF = '○';
