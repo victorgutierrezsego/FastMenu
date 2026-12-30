@@ -2,9 +2,11 @@ import {
   LISTS, DOCS, state, save, active, sameName, isoDay,
 } from './store.js';
 import { renderDocument, toPdf } from './document.js';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js';
+import { toText, fromText, merge, replaceAll } from './transfer.js';
 
 const app = document.getElementById('app');
-const sheet = document.getElementById('sheet');
+const sheet = bottomSheet(document.getElementById('sheet'));
 const toastBox = document.getElementById('toast');
 const printImg = document.getElementById('print-img');
 
@@ -21,6 +23,9 @@ const ICONS = {
   euro: 'M18 6a7 7 0 100 12M4 10h9M4 14h9',
   down: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z',
+  help: 'M12 3a9 9 0 100 18 9 9 0 000-18M9.6 9.6a2.5 2.5 0 114 2c-1 .7-1.6 1.1-1.6 2.1M12 16.8v.1',
+  move: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   share: 'M12 15V4M8 7l4-4 4 4M7 11H5v9h14v-9h-2',
 };
 
@@ -71,30 +76,44 @@ function persist() {
 
 /* ---------- Navegación ---------- */
 
-function go(hash) {
-  history.pushState({ depth: (history.state?.depth ?? 0) + 1 }, '', hash);
-  render();
+let depth = history.state?.depth ?? 0;
+
+async function go(hash) {
+  await sheet.close();
+  depth += 1;
+  history.pushState({ depth }, '', hash);
+  render('push');
 }
-function swap(hash) {
+function swap(hash, direction) {
   history.replaceState(history.state, '', hash);
-  render();
+  render(direction);
 }
 function back(parent) {
-  if (history.state?.depth) history.back();
-  else swap(parent);
+  if (depth) history.back();
+  else swap(parent, 'pop');
 }
+window.addEventListener('popstate', (e) => {
+  const to = history.state?.depth ?? 0;
+  const direction = to < depth ? 'pop' : 'push';
+  depth = to;
+  // Al deslizar desde el borde, iOS ya hace su propia animación
+  render(e.hasUAVisualTransition ? null : direction);
+});
 
 let renderId = 0;
-function render() {
+function render(direction) {
   renderId += 1;
-  if (sheet.open) sheet.close();
-  const [, page, arg, list] = location.hash.split('/');
-  if (page === 'ver' && DOCS[arg]) viewDocument(arg);
-  else if (page === 'editar' && DOCS[arg]?.lists.includes(list)) viewEdit(arg, list);
-  else if (page === 'precio') viewPrice();
-  else if (page === 'ayuda') viewHelp();
-  else viewHome();
-  window.scrollTo(0, 0);
+  sheet.closeNow();
+  changeScreen(direction, () => {
+    const [, page, arg, list] = location.hash.split('/');
+    if (page === 'ver' && DOCS[arg]) viewDocument(arg);
+    else if (page === 'editar' && DOCS[arg]?.lists.includes(list)) viewEdit(arg, list);
+    else if (page === 'precio') viewPrice();
+    else if (page === 'copiar') viewCopy();
+    else if (page === 'ayuda') viewHelp();
+    else viewHome();
+    window.scrollTo(0, 0);
+  }, app);
 }
 
 /* ---------- Pantalla principal ---------- */
@@ -102,6 +121,9 @@ function render() {
 function plural(n, one) {
   return `${n} ${one}${n === 1 ? '' : 's'}`;
 }
+
+const homeRow = (name, text, hash) => h('button', { type: 'button', className: 'home-row', onclick: () => go(hash) },
+  h('span', { className: 'tile' }, icon(name)), h('span', { className: 'grow' }, text), icon('next'));
 
 function viewHome() {
   const menu = DOCS.menu.lists;
@@ -119,14 +141,18 @@ function viewHome() {
       entry('carta', sweets.some((l) => active(l).length)
         ? sweets.map((l) => plural(active(l).length, LISTS[l].one)).join(', ')
         : 'Sin postres todavía'),
-      h('button', { type: 'button', className: 'home-btn light', onclick: () => go('#/ayuda') },
-        h('span', {}, h('strong', {}, 'Instrucciones'), h('span', {}, 'Cómo hacerlo todo, paso a paso')), icon('next'))),
+      h('div', { className: 'card' },
+        homeRow('help', 'Instrucciones', '#/ayuda'),
+        homeRow('move', 'Copiar platos a otro móvil', '#/copiar'))),
   );
 }
 
 /* ---------- Vista del menú / carta ---------- */
 
-const current = { url: null, sheetUrl: null, sheet: null };
+// Último resultado de cada documento: si nada ha cambiado, se muestra al momento.
+const made = {};
+const current = { sheet: null };
+const paper = (...content) => h('div', { className: 'paper' }, ...content);
 
 function viewDocument(doc) {
   const { title, lists } = DOCS[doc];
@@ -155,32 +181,49 @@ function viewDocument(doc) {
   }
 
   const id = renderId;
-  renderDocument(doc).then(({ page, sheet: a4 }) => {
-    if (id !== renderId) return;
-    if (current.url) URL.revokeObjectURL(current.url);
-    if (current.sheetUrl) URL.revokeObjectURL(current.sheetUrl);
+  const key = JSON.stringify([state.lists, state.settings]);
+  const show = ({ url, sheet: a4, sheetUrl, alt }) => {
     current.sheet = a4;
-    current.url = URL.createObjectURL(page);
-    current.sheetUrl = URL.createObjectURL(a4);
-    printImg.src = current.sheetUrl;
+    printImg.src = sheetUrl;
+    return h('img', { src: url, alt });
+  };
+  if (made[doc]?.key === key) {
+    area.append(paper(show(made[doc])));
+    return;
+  }
+  // Mientras se prepara se ve la versión anterior, o una hoja en blanco
+  const holder = made[doc] ? paper(h('img', { src: made[doc].url, alt: '' })) : paper();
+  holder.classList.add('waiting');
+  area.append(holder);
+
+  settled().then(() => (id === renderId ? renderDocument(doc) : null)).then((result) => {
+    if (!result || id !== renderId) return;
+    const old = made[doc];
     const dishes = lists.flatMap((l) => active(l).map((d) => d.name)).join(', ');
-    area.replaceChildren(h('img', { src: current.url, alt: `${title}: ${dishes}` }));
+    made[doc] = {
+      key,
+      sheet: result.sheet,
+      url: URL.createObjectURL(result.page),
+      sheetUrl: URL.createObjectURL(result.sheet),
+      alt: `${title}: ${dishes}`,
+    };
+    const img = show(made[doc]);
+    holder.append(img);
+    holder.classList.remove('waiting');
+    run(img, [{ opacity: 0 }, { opacity: 1 }], 420).then(() => {
+      holder.replaceChildren(img);
+      if (old) [old.url, old.sheetUrl].forEach((u) => URL.revokeObjectURL(u));
+    });
   }).catch(() => {
     if (id !== renderId) return;
     area.replaceChildren(h('div', { className: 'empty' },
       h('h2', {}, 'No se ha podido crear la imagen'),
       h('p', {}, 'Tus platos siguen guardados.'),
-      h('button', { type: 'button', className: 'btn main', onclick: render }, 'Volver a intentarlo')));
+      h('button', { type: 'button', className: 'btn main', onclick: () => render() }, 'Volver a intentarlo')));
   });
 }
 
 /* ---------- Paneles ---------- */
-
-function openSheet(...content) {
-  sheet.replaceChildren(...content);
-  if (!sheet.open) sheet.showModal();
-}
-sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 
 const sheetItem = (name, text, onclick, disabled) =>
   h('button', { type: 'button', className: 'sheet-item', onclick, disabled }, icon(name), text);
@@ -189,7 +232,7 @@ function openOptions(doc, hasDishes) {
   const items = DOCS[doc].lists.map((l) =>
     sheetItem('edit', `Editar ${LISTS[l].title.toLowerCase()}`, () => go(`#/editar/${doc}/${l}`)));
   if (doc === 'menu') items.push(sheetItem('euro', 'Editar precio', () => go('#/precio')));
-  openSheet(
+  sheet.open(
     h('h2', {}, DOCS[doc].title),
     ...items,
     sheetItem('down', 'Descargar e imprimir PDF', () => openPdf(doc), !hasDishes),
@@ -198,7 +241,7 @@ function openOptions(doc, hasDishes) {
 
 async function openPdf(doc) {
   if (!current.sheet) {
-    sheet.close();
+    await sheet.close();
     toast('La imagen aún se está preparando. Prueba en un segundo.');
     return;
   }
@@ -227,12 +270,12 @@ async function openPdf(doc) {
     }
   };
 
-  openSheet(
+  sheet.open(
     h('h2', {}, 'Descargar e imprimir'),
     h('p', { className: 'hint' }, 'Un folio A4 apaisado con dos copias A5, para cortar por la mitad.'),
     h('div', { className: 'stack' },
       h('button', { type: 'button', className: 'btn main', onclick: download }, icon('down'), 'Descargar PDF'),
-      h('button', { type: 'button', className: 'btn', onclick: () => { sheet.close(); window.print(); } }, icon('print'), 'Imprimir'),
+      h('button', { type: 'button', className: 'btn', onclick: async () => { await sheet.close(); window.print(); } }, icon('print'), 'Imprimir'),
       canShare && h('button', { type: 'button', className: 'btn', onclick: share }, icon('share'), 'Compartir PDF')),
   );
 }
@@ -247,6 +290,8 @@ const editBar = (parent) => h('header', { className: 'bar' },
 const field = (label, props) => h('label', { className: 'field' }, label, h('input', { autocomplete: 'off', ...props }));
 
 const clean = (form, name) => (form.elements[name]?.value ?? '').trim().replace(/\s+/g, ' ');
+
+let cameFrom = null; // pestaña anterior, para deslizar desde ella
 
 function viewEdit(doc, list) {
   const { title, one, fem, example } = LISTS[list];
@@ -267,37 +312,47 @@ function viewEdit(doc, list) {
   }, 'Desmarcar todo');
 
   // Tras "Deshacer" se puede estar ya en otra pantalla.
-  const refresh = () => (items.isConnected ? draw() : render());
+  const refresh = (dish) => (items.isConnected ? draw(dish) : render());
 
-  function remove(dish) {
+  async function remove(dish, row) {
     const all = state.lists[list];
     const at = all.indexOf(dish);
     if (at < 0) return;
     all.splice(at, 1);
     persist();
-    draw();
-    toast(`${dish.name}: eliminado`, () => { all.splice(at, 0, dish); persist(); refresh(); });
+    update();
+    row.inert = true;
+    toast(`${dish.name}: eliminado`, () => { all.splice(at, 0, dish); persist(); refresh(dish); });
+    await fold(row);
+    row.remove();
   }
 
-  function draw() {
+  function update() {
     const all = state.lists[list];
-    const update = () => {
-      const n = active(list).length;
-      hint.textContent = all.length
-        ? `${n} de ${all.length} en ${shared ? 'el menú y en la carta' : 'el menú'}`
-        : `Todavía no hay ${title.toLowerCase()}.`;
-      clear.hidden = n === 0;
-    };
-    items.replaceChildren(...all.map((dish) => h('li', {},
-      h('label', {},
-        h('input', {
-          type: 'checkbox',
-          checked: dish.on,
-          onchange: (e) => { dish.on = e.target.checked; persist(); update(); },
-        }),
-        h('span', { className: 'name' }, dish.name)),
-      iconBtn('edit', `Cambiar ${dish.name}`, () => editDish(dish)),
-      iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish)))));
+    const n = active(list).length;
+    hint.textContent = all.length
+      ? `${n} de ${all.length} en ${shared ? 'el menú y en la carta' : 'el menú'}`
+      : `Todavía no hay ${title.toLowerCase()}.`;
+    clear.hidden = n === 0;
+  }
+
+  /** Pinta la lista; `fresh` es el plato que acaba de llegar y entra animado. */
+  function draw(fresh) {
+    items.replaceChildren(...state.lists[list].map((dish) => {
+      const row = h('li', {},
+        h('div', { className: 'dish' },
+          h('label', {},
+            h('input', {
+              type: 'checkbox',
+              checked: dish.on,
+              onchange: (e) => { dish.on = e.target.checked; persist(); update(); },
+            }),
+            h('span', { className: 'name' }, dish.name)),
+          iconBtn('edit', `Cambiar ${dish.name}`, () => editDish(dish)),
+          iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish, row))));
+      if (dish === fresh) requestAnimationFrame(() => unfold(row));
+      return row;
+    }));
     update();
   }
 
@@ -322,14 +377,19 @@ function viewEdit(doc, list) {
     h('div', { className: 'row' },
       h('button', { type: 'button', className: 'btn', onclick: () => sheet.close() }, 'Cancelar'),
       h('button', { className: 'btn main' }, 'Guardar')));
-    openSheet(h('h2', {}, `Cambiar ${one}`), form);
+    sheet.open(h('h2', {}, `Cambiar ${one}`), form);
   }
 
   // "Añadir plato nuevo": el formulario queda abierto para añadir varios seguidos.
   const addRow = h('button', {
     type: 'button',
     className: 'add-row',
-    onclick: () => { addRow.hidden = true; addForm.hidden = false; addForm.elements.name.focus(); },
+    onclick: () => {
+      addRow.hidden = true;
+      addBox.hidden = false;
+      addForm.elements.name.focus(); // antes de animar: iOS solo abre el teclado en el toque
+      unfold(addBox);
+    },
   }, icon('add'), `Añadir ${one} ${fem ? 'nueva' : 'nuevo'}`);
   const addForm = h('form', {
     className: 'add-form',
@@ -338,14 +398,15 @@ function viewEdit(doc, list) {
       const name = clean(addForm, 'name');
       if (!name) return;
       const existing = state.lists[list].find((d) => sameName(d.name, name));
+      const dish = existing ?? { name, on: true };
       if (existing) {
         existing.on = true;
         toast(`${existing.name} ya estaba en la lista y ahora está en uso`);
       } else {
-        state.lists[list].push({ name, on: true });
+        state.lists[list].push(dish);
       }
       persist();
-      draw();
+      draw(existing ? null : dish);
       addForm.reset();
       addForm.elements.name.focus();
       addForm.scrollIntoView({ block: 'nearest' });
@@ -353,21 +414,32 @@ function viewEdit(doc, list) {
   },
   field(`Nombre ${fem ? 'de la' : 'del'} ${one}`, { name: 'name', placeholder: example, required: true, maxLength: 120, enterKeyHint: 'done' }),
   h('div', { className: 'row' },
-    h('button', { type: 'button', className: 'btn', onclick: () => { addForm.hidden = true; addRow.hidden = false; } }, 'Cerrar'),
+    h('button', { type: 'button', className: 'btn', onclick: async () => { await fold(addBox); addRow.hidden = false; } }, 'Cerrar'),
     h('button', { className: 'btn main' }, 'Añadir')));
-  addForm.hidden = true;
+  const addBox = h('div', { hidden: true }, addForm);
 
-  const tabs = h('nav', { className: 'tabs', 'aria-label': 'Apartados' },
-    DOCS[doc].lists.map((l) => h('button', {
+  const all = DOCS[doc].lists;
+  const at = all.indexOf(list);
+  const thumb = h('span', { className: 'thumb' });
+  thumb.style.width = `calc((100% - 8px) / ${all.length})`;
+  thumb.style.transform = `translateX(${at * 100}%)`;
+  const tabs = h('nav', { className: 'tabs', 'aria-label': 'Apartados' }, thumb,
+    all.map((l, i) => h('button', {
       type: 'button',
       'aria-current': l === list ? 'page' : null,
-      onclick: () => swap(`#/editar/${doc}/${l}`),
+      onclick: () => { if (l !== list) { cameFrom = i < at ? { at, side: -1 } : { at, side: 1 }; swap(`#/editar/${doc}/${l}`); } },
     }, LISTS[l].title)));
 
-  app.replaceChildren(editBar(parent), h('main', { className: 'edit' },
-    tabs,
+  const body = h('div', {},
     h('div', { className: 'edit-head' }, h('h1', {}, `Editar ${title.toLowerCase()}`), clear),
-    hint, items, addRow, addForm));
+    hint,
+    h('div', { className: 'card' }, items, addRow, addBox));
+  app.replaceChildren(editBar(parent), h('main', { className: 'edit' }, tabs, body));
+  if (cameFrom) {
+    run(thumb, [{ transform: `translateX(${cameFrom.at * 100}%)` }, { transform: `translateX(${at * 100}%)` }], 340);
+    run(body, [{ transform: `translateX(${cameFrom.side * 36}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 340);
+    cameFrom = null;
+  }
   draw();
 }
 
@@ -391,7 +463,98 @@ function viewPrice() {
   h('button', { className: 'btn main' }, 'Guardar'));
 
   app.replaceChildren(editBar('#/ver/menu'), h('main', { className: 'edit' },
-    h('div', { className: 'edit-head' }, h('h1', {}, 'Editar precio')), form));
+    h('div', { className: 'edit-head' }, h('h1', {}, 'Editar precio')), h('div', { className: 'card pad' }, form)));
+}
+
+/* ---------- Copiar platos entre móviles ---------- */
+
+const countText = (lists) => Object.keys(LISTS).filter((l) => lists[l].length)
+  .map((l) => plural(lists[l].length, LISTS[l].one)).join(', ');
+
+function viewCopy() {
+  const own = countText(state.lists);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(toText());
+      toast('Copiado. Pégalo en un mensaje para el otro móvil.');
+    } catch {
+      toast('No se ha podido copiar en este móvil');
+    }
+  };
+  const send = async () => {
+    try {
+      await navigator.share({ text: toText() });
+    } catch (e) {
+      if (e.name !== 'AbortError') copy();
+    }
+  };
+
+  const box = h('textarea', { name: 'text', rows: 6, placeholder: 'Pega aquí el mensaje', autocomplete: 'off', spellcheck: false });
+  const receive = h('form', {
+    onsubmit: (e) => {
+      e.preventDefault();
+      const data = fromText(box.value);
+      if (data.count) confirmCopy(data);
+      else toast(box.value.trim() ? 'Ese texto no contiene platos. Copia el mensaje entero.' : 'Pega primero el mensaje con los platos');
+    },
+  },
+  h('label', { className: 'field' }, 'Mensaje recibido', box),
+  h('div', { className: 'row' },
+    navigator.clipboard?.readText && h('button', {
+      type: 'button',
+      className: 'btn',
+      onclick: async () => {
+        try {
+          box.value = await navigator.clipboard.readText();
+        } catch {
+          box.focus();
+          toast('Mantén pulsado el recuadro y elige «Pegar»');
+        }
+      },
+    }, 'Pegar'),
+    h('button', { className: 'btn main' }, 'Continuar')));
+
+  app.replaceChildren(editBar('#/'), h('main', { className: 'edit' },
+    h('div', { className: 'edit-head' }, h('h1', {}, 'Copiar platos')),
+    h('p', { className: 'hint' }, 'Pasa todos tus platos y el precio de un móvil a otro con un mensaje.'),
+    h('section', { className: 'card pad' },
+      h('h2', {}, 'Enviar mis platos'),
+      h('p', { className: 'hint' }, own ? `Se enviarán ${own}.` : 'Todavía no hay platos que enviar.'),
+      h('div', { className: 'stack' },
+        navigator.share && h('button', { type: 'button', className: 'btn main', disabled: !own, onclick: send }, icon('share'), 'Enviar platos'),
+        h('button', { type: 'button', className: navigator.share ? 'btn' : 'btn main', disabled: !own, onclick: copy }, icon('copy'), 'Copiar mensaje'))),
+    h('section', { className: 'card pad' },
+      h('h2', {}, 'Recibir platos'),
+      h('p', { className: 'hint' }, 'Copia el mensaje que te han enviado y pégalo aquí.'),
+      receive)));
+}
+
+function confirmCopy(data) {
+  const empty = !countText(state.lists);
+  const apply = async (change) => {
+    const before = structuredClone(state);
+    const text = change();
+    persist();
+    await sheet.close();
+    back('#/');
+    toast(text, () => { Object.assign(state, before); persist(); render(); });
+  };
+  const replace = () => apply(() => { replaceAll(data); return 'Platos guardados en este móvil'; });
+  const add = () => apply(() => {
+    const n = merge(data);
+    return n ? `${plural(n, 'plato')} ${n === 1 ? 'añadido' : 'añadidos'}` : 'Ya tenías todos esos platos';
+  });
+  sheet.open(
+    h('h2', {}, 'Platos recibidos'),
+    h('p', { className: 'hint' }, `${countText(data.lists)}.`),
+    h('div', { className: 'stack' }, empty
+      ? h('button', { type: 'button', className: 'btn main', onclick: replace }, 'Guardar en este móvil')
+      : [
+        h('button', { type: 'button', className: 'btn main', onclick: add }, 'Añadir los que faltan'),
+        h('button', { type: 'button', className: 'btn', onclick: replace }, 'Sustituir todos mis platos'),
+        h('p', { className: 'hint' }, 'Al sustituir, también cambia el precio y desaparecen los platos que solo estén en este móvil.'),
+      ]),
+  );
 }
 
 /* ---------- Instrucciones ---------- */
@@ -435,23 +598,46 @@ const HELP = [
     'Imprime en A4, en horizontal y al 100 %.',
     'Corta el folio por la línea de puntos: salen dos copias iguales en A5.',
   ], 'Si «Imprimir» no funciona en un iPhone, pulsa «Compartir PDF» y elige «Imprimir».'],
+  ['Copiar los platos a otro móvil', [
+    'En el móvil que ya tiene los platos, entra en «Copiar platos a otro móvil» desde la pantalla principal.',
+    'Pulsa «Enviar platos» y mándalo, por ejemplo, por WhatsApp.',
+    'En el otro móvil, copia el mensaje entero, abre la app y entra también en «Copiar platos a otro móvil».',
+    'Pégalo en el recuadro y pulsa «Continuar».',
+    'Elige si quieres añadir los platos que faltan o sustituirlos todos.',
+  ], 'Es una copia, no una conexión: lo que cambies después en un móvil no cambia en el otro. También te sirve como copia de seguridad.'],
   ['Dónde se guardan los datos', [],
-    'Los platos y el precio se guardan solo en este móvil. No se comparten con otros teléfonos y se pierden si desinstalas la app o borras los datos del navegador. Una vez instalada, la app funciona también sin internet.'],
+    'Los platos y el precio se guardan solo en este móvil. Se pierden si desinstalas la app o borras los datos del navegador. Una vez instalada, la app funciona también sin internet.'],
 ];
 
 function viewHelp() {
   app.replaceChildren(editBar('#/'), h('main', { className: 'edit help' },
     h('div', { className: 'edit-head' }, h('h1', {}, 'Instrucciones')),
     h('p', { className: 'hint' }, 'Pulsa lo que quieras hacer para ver los pasos.'),
-    HELP.map(([title, steps, note]) => h('details', {},
-      h('summary', {}, h('span', {}, title), icon('next')),
-      steps.length > 0 && h('ol', {}, steps.map((s) => h('li', {}, s))),
-      note && h('p', {}, note)))));
+    h('div', { className: 'card' }, HELP.map(([title, steps, note]) => {
+      const answer = h('div', { className: 'answer', hidden: true }, h('div', {},
+        steps.length > 0 && h('ol', {}, steps.map((s) => h('li', {}, s))),
+        note && h('p', {}, note)));
+      const question = h('button', {
+        type: 'button',
+        className: 'question',
+        'aria-expanded': 'false',
+        onclick: () => {
+          const open = question.getAttribute('aria-expanded') !== 'true';
+          question.setAttribute('aria-expanded', open);
+          if (open) unfold(answer);
+          else fold(answer);
+        },
+      }, h('span', {}, title), icon('next'));
+      return h('div', { className: 'topic' }, question, answer);
+    }))));
 }
 
 /* ---------- Arranque ---------- */
 
-window.addEventListener('popstate', render);
+// iOS solo aplica el efecto de pulsación si hay un gesto táctil escuchando
+document.addEventListener('touchstart', () => {}, { passive: true });
+document.body.classList.add('starting');
+setTimeout(() => document.body.classList.remove('starting'), 1200);
 render();
 
 navigator.storage?.persist?.().catch(() => {});
