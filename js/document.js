@@ -1,8 +1,8 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=11';
-import { DESIGNS } from './designs.js?v=11';
+import { state, active, priceNumber } from './store.js?v=12';
+import { DESIGNS } from './designs.js?v=12';
 
 export const W = 1754;
 const H = 2480;
@@ -17,6 +17,7 @@ export const PALETTES = {
   terracota: { name: 'Terracota', paper: '#fcf1e4', main: '#96412a', accent: '#6d7434', ink: '#221814', board: { paper: '#74301e', accent: '#f2cb8d', ink: '#fcefe2' } },
   oliva: { name: 'Oliva', paper: '#f8f3e2', main: '#4f5a26', accent: '#b5652c', ink: '#1c1c14', board: { paper: '#3c4520', accent: '#f0b679', ink: '#f6f1de' } },
   gris: { name: 'Gris', paper: '#ffffff', main: '#262626', accent: '#767676', ink: '#111111', board: { paper: '#242424', accent: '#cfcfcf', ink: '#ffffff' } },
+  dorado: { name: 'Dorado', paper: '#fbf6ea', main: '#86621f', accent: '#bd9544', ink: '#251c10', board: { paper: '#1d1711', accent: '#e6c67f', ink: '#f9f1de' } },
   noche: { name: 'Noche', paper: '#15241d', main: '#dcb062', accent: '#c79a4e', ink: '#f6eddb', board: { paper: '#111413', accent: '#dcb062', ink: '#f6eddb' }, print: { main: '#8a6420', accent: '#8a6420', ink: '#15241d' } },
 };
 
@@ -167,7 +168,7 @@ export function wrap(ctx, text, max) {
 }
 
 /** Reparte en dos columnas lo más igualadas posible, en orden. */
-function columns(rows) {
+export function columns(rows) {
   const lines = (list) => list.reduce((n, r) => n + r.length, 0);
   let best;
   for (let i = rows.length; i >= 1; i -= 1) {
@@ -433,6 +434,7 @@ function buildFuera(ctx, dishes, portions, style, s, extra = 0) {
   const ops = [];
   const size = 68.8 * s;
   const pitch = 81.4 * s;
+  const apart = (style.apart ?? 40) * s; // entre un plato y el siguiente
   const { left, right } = style;
   const indent = style.bullet ? 36 * Math.max(1, s) : 0;
   const priceFont = FONTS.price(80 * s);
@@ -477,7 +479,7 @@ function buildFuera(ctx, dishes, portions, style, s, extra = 0) {
   };
 
   dishes.forEach(({ name, price }, i) => {
-    y += i ? pitch + 40 * s + extra : 60 * s;
+    y += i ? pitch + apart + extra : 60 * s;
     const cost = priceNumber(price);
     row(name, [[cost, right]], cost ? right - width(cost, priceFont) - 110 * s : right);
   });
@@ -498,7 +500,7 @@ function buildFuera(ctx, dishes, portions, style, s, extra = 0) {
       put(ctx, 'Media', right, heads + dy, headFont, GOLD, 'right');
     });
     portions.forEach(({ name, price, half }, i) => {
-      y += i ? pitch + 40 * s + extra : 96 * s;
+      y += i ? pitch + apart + extra : 96 * s;
       row(name, [[priceNumber(price), whole], [priceNumber(half), right]], edge);
     });
   }
