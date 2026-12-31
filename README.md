@@ -6,7 +6,7 @@ App para preparar el menú del día, la carta de postres y los platos fuera de c
 
 https://victorgutierrezsego.github.io/FastMenu/
 
-Para publicar un cambio, sube el número de versión (`fastmenu-v7` en `sw.js` y todos los `?v=7` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
+Para publicar un cambio, sube el número de versión (`fastmenu-v8` en `sw.js` y todos los `?v=8` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
 
 Son públicos el código, el logo y los diseños. La app empieza sin platos; los que añadas se guardan solo en tu móvil.
 
@@ -25,6 +25,7 @@ Instálala antes de meter los platos. En iPhone, la app instalada no comparte da
 - Los postres y las tartas son los mismos en el menú del día y en la carta.
 - Escribe las tartas con el nombre completo («Tarta de queso»). En el menú, bajo «Tartas», sale solo «Queso».
 - **Fuera de carta** es una hoja aparte: cada plato lleva su propio precio, que puede quedar vacío. El apartado «Por raciones o medias raciones» lleva dos precios, entera y media. En esta hoja no sale el símbolo del euro.
+- **Cambiar colores** (en ☰) elige una paleta para cada documento. «Verde» es la original. Las paletas están en `PALETTES`, en `js/document.js`.
 - El PDF es un folio A4 apaisado con dos copias A5 y una guía para cortar por la mitad. Imprime en horizontal y al 100 %.
 - En iPhone, **Imprimir** abre el menú de compartir; ahí se elige «Imprimir» (hace falta una impresora AirPrint).
 - **Ordenar**, en cada apartado de edición, permite arrastrar los platos para cambiar su orden.

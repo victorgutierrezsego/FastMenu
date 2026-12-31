@@ -1,11 +1,11 @@
 // Permite usar la app sin conexión. Al publicar un cambio hay que subir el
 // número de versión aquí y en todos los «?v=»: así el móvil descarga juntos
 // los archivos nuevos y nunca mezcla dos versiones.
-const CACHE = 'fastmenu-v7';
+const CACHE = 'fastmenu-v8';
 const FILES = [
-  './', 'styles.css?v=7', 'manifest.webmanifest',
-  'js/app.js?v=7', 'js/store.js?v=7', 'js/document.js?v=7',
-  'js/motion.js?v=7', 'js/transfer.js?v=7',
+  './', 'styles.css?v=8', 'manifest.webmanifest',
+  'js/app.js?v=8', 'js/store.js?v=8', 'js/document.js?v=8',
+  'js/motion.js?v=8', 'js/transfer.js?v=8',
   'img/logo.png', 'img/menu-fondo.jpg', 'img/carta-fondo.jpg',
   'img/titulo-1.png', 'img/titulo-2.png', 'img/titulo-3.png',
   'fonts/DMSans-Regular.ttf', 'fonts/Cardo-Bold.ttf', 'fonts/OoohBaby.ttf',
