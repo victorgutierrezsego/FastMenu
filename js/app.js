@@ -1,12 +1,12 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber,
-} from './store.js?v=9';
+} from './store.js?v=10';
 import {
   renderDocument, toPdf, toStory, PALETTES, colorsOf, lookOf,
-} from './document.js?v=9';
-import { DESIGNS } from './designs.js?v=9';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=9';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=9';
+} from './document.js?v=10';
+import { DESIGNS } from './designs.js?v=10';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=10';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=10';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -30,6 +30,8 @@ const ICONS = {
   move: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   sort: 'M5 9h14M5 15h14',
+  search: 'M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13M15.3 15.3L20 20',
+  close: 'M6 6l12 12M18 6L6 18',
   colors: 'M12 3a9 9 0 100 18c1.6 0 2.1-1.1 1.6-2.3-.6-1.4.3-2.7 1.9-2.7H18a3 3 0 003-3c0-5.6-4-10-9-10M7.5 12v.1M9.5 7.8v.1M14.5 7.8v.1',
   design: 'M4 4h16v16H4zM4 9.5h16M10 9.5V20',
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5v.1',
@@ -310,6 +312,27 @@ function miniature(design, palette) {
       [c.main, [[12, 10, 18, 3.4], [15, 18, 12, 3], [15, 31, 12, 3], [15, 44, 12, 4]]],
       text(13, 16, 23.5, 26.5, 36.5, 39.5),
     ],
+    filete: [
+      [c.accent, [[3, 3, 36, 0.8], [3, 55.2, 36, 0.8], [3, 3, 0.8, 53], [38.2, 3, 0.8, 53], [16, 14, 10, 0.8], [15, 18, 12, 1.8], [15, 31, 12, 1.8]]],
+      [c.main, [[10, 8, 22, 3], [15, 46, 12, 4.5]]],
+      text(13, 16, 22, 25.5, 35, 38.5),
+    ],
+    olivo: [
+      [c.main, [[13, 8, 16, 3], [15, 17, 12, 1.8], [15, 31, 12, 1.8], [15, 46, 12, 4.5]]
+        .concat([[4, 1], [36, -1]].flatMap(([x, d]) => [4, 7.5, 11, 45, 48.5, 52].flatMap((y) => [[x, y, 2, 1.8], [x + 2.4 * d, y + 1.6, 2, 1.8]])))],
+      [c.accent, [[13, 20, 16, 0.8], [13, 34, 16, 0.8]]],
+      text(13, 16, 23.5, 27, 37.5, 41),
+    ],
+    gaceta: [
+      [c.main, [[13, 4, 16, 3], [4, 9.5, 34, 0.7], [9, 11.5, 24, 3], [4, 16.5, 34, 1.4], [8, 21, 10, 1.6], [24, 21, 10, 1.6], [15, 40, 12, 1.6], [4, 49, 34, 1.4], [27, 52, 11, 4]]],
+      [c.ink, [[20.7, 19.5, 0.6, 17], [4, 37.5, 34, 0.6]]],
+      text(8, 10, 25, 28.5, 32), text(24, 10, 25, 28.5, 32), text(8, 10, 44), text(24, 10, 44),
+    ],
+    azulejoFino: [
+      [c.main, [4, 50].flatMap((y) => [[4, y, 34, 0.7], [4, y + 4.6, 34, 0.7]].concat([0, 1, 2, 3, 4, 5].map((i) => [5.6 + i * 5.8, y + 1.7, 1.9, 1.9])))
+        .concat([[11, 12, 20, 3], [15, 19, 12, 0.7], [15, 21.6, 12, 0.7], [15, 32, 12, 0.7], [15, 34.6, 12, 0.7], [15, 43, 12, 4]])],
+      text(13, 16, 24.5, 28, 37.5),
+    ],
   }[design];
   const svg = icon('design');
   svg.setAttribute('viewBox', '0 0 42 59');
@@ -359,9 +382,14 @@ function openLook(doc, kind) {
     option.dataset.id = id;
     return option;
   });
+  // Los diseños van en una fila que se desliza, para que la hoja se siga viendo detrás
+  const group = (text, list) => h('div', {}, h('h3', {}, text), h('div', { className: 'palettes' }, list));
+  const saves = (o) => !!DESIGNS[o.dataset.id].saves;
   sheet.open(
     h('h2', {}, title),
-    h('div', { className: 'palettes' }, options),
+    kind === 'palette' ? h('div', { className: 'palettes' }, options) : h('div', { className: 'strip' },
+      group('Ahorran tinta al imprimir', options.filter(saves)),
+      group('Con color', options.filter((o) => !saves(o)))),
     h('div', { className: 'stack' },
       h('button', { type: 'button', className: 'btn main', onclick: () => sheet.close() }, 'Listo'),
       h('button', {
@@ -374,6 +402,7 @@ function openLook(doc, kind) {
         },
       }, 'Usar en los tres documentos')),
   );
+  if (kind === 'design') options.find((o) => o.dataset.id === chosen()).scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 // Los iPad recientes se presentan como un Mac, pero con pantalla táctil
@@ -476,6 +505,11 @@ const field = (label, props) => h('label', { className: 'field' }, label, h('inp
 
 const clean = (form, name) => (form.elements[name]?.value ?? '').trim().replace(/\s+/g, ' ');
 
+/** Para buscar: sin tildes ni mayúsculas, «jamon» encuentra «Jamón». */
+const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const SEARCH_FROM = 8; // con menos platos, el buscador solo estorbaría
+
 let cameFrom = null; // pestaña anterior, para deslizar desde ella
 
 function viewEdit(doc, list) {
@@ -511,6 +545,25 @@ function viewEdit(doc, list) {
       sort.textContent = on ? 'Listo' : 'Ordenar';
     },
   }, 'Ordenar');
+
+  const query = h('input', {
+    type: 'search',
+    'aria-label': `Buscar ${one}`,
+    placeholder: `Buscar ${one}`,
+    autocomplete: 'off',
+    maxLength: 60,
+    enterKeyHint: 'search',
+    oninput: () => update(),
+    onkeydown: (e) => { if (e.key === 'Enter') query.blur(); }, // cierra el teclado
+  });
+  const wipe = iconBtn('close', 'Borrar la búsqueda', () => { query.value = ''; update(); query.focus(); });
+  const search = h('div', { className: 'search' }, icon('search'), query, wipe);
+  const nothing = h('p', { className: 'hint nothing' });
+
+  const found = (dish) => {
+    const name = plain(dish.name);
+    return plain(query.value).split(/\s+/).every((word) => name.includes(word));
+  };
 
   /** Arrastra una fila con el dedo; las demás se apartan. */
   function drag(e, row) {
@@ -604,14 +657,23 @@ function viewEdit(doc, list) {
     hint.textContent = all.length
       ? `${n} de ${all.length} en ${shared ? 'el menú y en la carta' : priced ? 'la hoja' : 'el menú'}`
       : `Todavía no hay ${title.toLowerCase()}.`;
-    clear.hidden = n === 0;
-    sort.hidden = all.length < 2;
+    if (all.length < SEARCH_FROM) query.value = '';
+    const text = query.value.trim();
+    search.hidden = all.length < SEARCH_FROM;
+    wipe.hidden = !text;
+    for (const row of items.children) row.hidden = !found(row.dish);
+    nothing.hidden = !text || all.some(found);
+    nothing.textContent = `Nada con «${text}».`;
+    // Estos dos botones actúan sobre toda la lista, también sobre lo que no se ve
+    clear.hidden = n === 0 || !!text;
+    sort.hidden = all.length < 2 || !!text;
     if (sort.hidden && items.classList.contains('sorting')) sort.click();
   }
 
   /** Pinta la lista; `fresh` es el plato que acaba de llegar y entra animado. */
   function draw(fresh) {
     let freshRow;
+    if (fresh && !found(fresh)) query.value = '';
     items.replaceChildren(...state.lists[list].map((dish) => {
       const row = h('li', {},
         h('div', { className: 'dish' },
@@ -679,6 +741,7 @@ function viewEdit(doc, list) {
     onclick: () => {
       addRow.hidden = true;
       addBox.hidden = false;
+      if (!nothing.hidden) addForm.elements.name.value = query.value.trim();
       addForm.elements.name.focus(); // antes de animar: iOS solo abre el teclado en el toque
       unfold(addBox);
       follow();
@@ -753,7 +816,8 @@ function viewEdit(doc, list) {
   const body = h('div', {},
     h('div', { className: 'edit-head' }, h('h1', {}, `Editar ${title.toLowerCase()}`), clear),
     h('div', { className: 'edit-sub' }, hint, sort),
-    h('div', { className: 'card' }, items, addRow, addBox));
+    search,
+    h('div', { className: 'card' }, items, nothing, addRow, addBox));
   app.replaceChildren(editBar(parent), h('main', { className: 'edit' }, tabs || '', body));
   if (cameFrom) {
     run(thumb, [{ transform: `translateX(${cameFrom.at * 100}%)` }, { transform: `translateX(${at * 100}%)` }], 340);
@@ -892,6 +956,12 @@ const HELP = [
     'Escribe el nombre y pulsa «Añadir». Puedes añadir varios seguidos.',
     'Pulsa «Cerrar» cuando termines.',
   ], 'El plato nuevo queda marcado y sale ya en el menú.'],
+  ['Buscar un plato', [
+    'Entra en el apartado, por ejemplo «Editar segundos».',
+    'Escribe una parte del nombre en «Buscar segundo», encima de la lista. No hacen falta tildes ni mayúsculas.',
+    'Marca, cambia o elimina el plato desde ahí mismo.',
+    'Pulsa la equis para volver a ver toda la lista.',
+  ], `El buscador aparece cuando hay ${SEARCH_FROM} platos o más en el apartado. Si no encuentra nada, pulsa «Añadir» y el nombre ya estará escrito.`],
   ['Cambiar el nombre de un plato', [
     'Pulsa el lápiz que hay junto al plato.',
     'Corrige el nombre y pulsa «Guardar».',
@@ -924,14 +994,14 @@ const HELP = [
   ], 'Para cambiar el precio de un plato, pulsa su lápiz. Si lo dejas vacío, sale sin precio. Las raciones van en su propio apartado de la hoja, «Por raciones o medias raciones».'],
   ['Cambiar el diseño', [
     'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Diseño», encima de la hoja.',
-    'Toca uno: Original, Pizarra, Editorial o Azulejo. La hoja cambia al momento, detrás del panel.',
+    'Desliza la fila a los lados para verlos todos y toca uno. La hoja cambia al momento, detrás del panel.',
     'Pulsa «Listo», o «Usar en los tres documentos» para que todos queden iguales.',
-  ], 'Los platos y el precio no cambian, y cada diseño se puede combinar con cualquier color. «Pizarra» tiene el fondo oscuro: al imprimir gasta mucha tinta.'],
+  ], 'Los platos y el precio no cambian, y cada diseño se puede combinar con cualquier color. Para imprimir a diario, usa «Filete», «Olivo», «Gaceta» o «Azulejo fino»: van sobre papel blanco y gastan muy poca tinta. «Pizarra» es la que más gasta.'],
   ['Cambiar los colores', [
     'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Colores», encima de la hoja.',
     'Toca un color: la hoja cambia al momento, detrás del panel.',
     'Pulsa «Listo», o «Usar en los tres documentos» para que todos queden iguales.',
-  ], '«Verde» es el color original. «Noche» tiene el fondo oscuro: queda muy bien en Instagram, pero al imprimir gasta mucha tinta.'],
+  ], '«Verde» es el color original. «Noche» tiene el fondo oscuro: queda muy bien en Instagram, pero al imprimir gasta mucha tinta. En los diseños que ahorran tinta, el fondo es siempre blanco.'],
   ['Descargar o imprimir', [
     'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Imprimir», abajo.',
     'Si prefieres guardar el PDF o enviarlo, pulsa las tres rayas y elige «Descargar e imprimir PDF».',

@@ -1,14 +1,15 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=9';
-import { DESIGNS } from './designs.js?v=9';
+import { state, active, priceNumber } from './store.js?v=10';
+import { DESIGNS } from './designs.js?v=10';
 
 export const W = 1754;
 const H = 2480;
 
 // La primera es la original. `main` sustituye al verde y `accent`, al dorado.
-// `board` son los colores sobre fondo oscuro, para el diseño «Pizarra».
+// `board` son los colores sobre fondo oscuro, para el diseño «Pizarra», y `print`,
+// los que cambian sobre papel blanco, en los diseños que ahorran tinta.
 export const PALETTES = {
   verde: { name: 'Verde', paper: '#f9f0e1', main: '#173625', accent: '#b8893b', ink: '#1b1916', board: { paper: '#173625', accent: '#e7bd70', ink: '#f7eedd' } },
   burdeos: { name: 'Burdeos', paper: '#fbf1e6', main: '#6a1a2b', accent: '#b8893b', ink: '#1f1614', board: { paper: '#4f1422', accent: '#e6bb74', ink: '#f9ece0' } },
@@ -16,7 +17,7 @@ export const PALETTES = {
   terracota: { name: 'Terracota', paper: '#fcf1e4', main: '#96412a', accent: '#6d7434', ink: '#221814', board: { paper: '#74301e', accent: '#f2cb8d', ink: '#fcefe2' } },
   oliva: { name: 'Oliva', paper: '#f8f3e2', main: '#4f5a26', accent: '#b5652c', ink: '#1c1c14', board: { paper: '#3c4520', accent: '#f0b679', ink: '#f6f1de' } },
   gris: { name: 'Gris', paper: '#ffffff', main: '#262626', accent: '#767676', ink: '#111111', board: { paper: '#242424', accent: '#cfcfcf', ink: '#ffffff' } },
-  noche: { name: 'Noche', paper: '#15241d', main: '#dcb062', accent: '#c79a4e', ink: '#f6eddb', board: { paper: '#111413', accent: '#dcb062', ink: '#f6eddb' } },
+  noche: { name: 'Noche', paper: '#15241d', main: '#dcb062', accent: '#c79a4e', ink: '#f6eddb', board: { paper: '#111413', accent: '#dcb062', ink: '#f6eddb' }, print: { main: '#8a6420', accent: '#8a6420', ink: '#15241d' } },
 };
 
 // Colores con los que se está dibujando
@@ -325,13 +326,13 @@ const CARTA_BOTTOM = 2205;
  * Texto centrado con las letras separadas (letterSpacing falta en iOS antiguos).
  * Devuelve el ancho.
  */
-export function spaced(ctx, text, y, px, gap) {
+export function spaced(ctx, text, y, px, gap, color = GREEN, center = W / 2) {
   ctx.font = FONTS.title(px);
   const widths = [...text].map((c) => ctx.measureText(c).width);
   const width = widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1);
-  let x = (W - width) / 2;
+  let x = center - width / 2;
   [...text].forEach((c, i) => {
-    put(ctx, c, x, y, FONTS.title(px), GREEN);
+    put(ctx, c, x, y, FONTS.title(px), color);
     x += widths[i] + gap;
   });
   return width;
@@ -398,8 +399,8 @@ function plainBack(ctx, back, height) {
   piece(ctx, back, 1595, 2290, 159, 190, height - H, 24);
 }
 
-/** Rótulo verde como los del menú, para los apartados que no tienen imagen. */
-export function label(ctx, text, y, p, px = 54, round = 20) {
+/** Rótulo verde como los del menú, para los apartados que no tienen imagen; `outline`, solo el contorno. */
+export function label(ctx, text, y, p, px = 54, round = 20, outline = false) {
   ctx.font = FONTS.title(px * p);
   const w = ctx.measureText(text).width + 90 * p;
   const h = 88 * p;
@@ -413,8 +414,15 @@ export function label(ctx, text, y, p, px = 54, round = 20) {
   ctx.arcTo(x + w, top + h, x, top + h, r);
   ctx.arcTo(x, top + h, x, top, r);
   ctx.arcTo(x, top, x + w, top, r);
-  ctx.fill();
-  put(ctx, text, W / 2, y + (px / 3) * p, FONTS.title(px * p), CREAM, 'center');
+  if (outline) {
+    ctx.closePath();
+    ctx.strokeStyle = GREEN;
+    ctx.lineWidth = 4 * p;
+    ctx.stroke();
+  } else {
+    ctx.fill();
+  }
+  put(ctx, text, W / 2, y + (px / 3) * p, FONTS.title(px * p), outline ? GREEN : CREAM, 'center');
 }
 
 // Una columna: el nombre a la izquierda y los precios a la derecha, unidos por
@@ -605,7 +613,7 @@ function piece(ctx, back, sx, sy, w, h, dy, soft) {
   part.width = part.height = 0;
 }
 
-function ornament(ctx, y) {
+export function ornament(ctx, y) {
   ctx.fillStyle = GOLD;
   for (const side of [-1, 1]) ctx.fillRect(W / 2 + (side < 0 ? -310 : 60), y - 2, 250, 4);
   ctx.beginPath();

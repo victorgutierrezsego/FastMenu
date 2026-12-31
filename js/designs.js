@@ -1,13 +1,13 @@
-// Diseños alternativos: Pizarra, Editorial y Azulejo. Se dibujan enteros aquí,
-// sin imágenes de fondo, con los colores de la paleta elegida. Sirven igual para
+// Diseños alternativos al original. Se dibujan enteros aquí, sin imágenes de fondo,
+// con los colores de la paleta elegida. Sirven igual para
 // la hoja A5 y para la historia de Instagram, que solo cambia de alto.
 //
 // document.js y este archivo se importan el uno al otro: aquí arriba no se puede
 // usar nada suyo fuera de una función.
 import {
-  W, INK, GREEN, GOLD, CREAM, FONTS, rgb, put, wrap, fit, spaced, label, drawLogo, fueraBody, cakeName, today,
-} from './document.js?v=9';
-import { state, active, priceNumber } from './store.js?v=9';
+  W, INK, GREEN, GOLD, CREAM, FONTS, rgb, put, wrap, fit, spaced, label, ornament, drawLogo, fueraBody, cakeName, today,
+} from './document.js?v=10';
+import { state, active, priceNumber } from './store.js?v=10';
 
 /** Mezcla dos colores; con `t` = 0 queda el primero y con 1, el segundo. */
 function mix(a, b, t) {
@@ -56,6 +56,7 @@ function cakeLines(ctx, cakes, max) {
 /**
  * Los apartados, uno debajo de otro. `style`: `font` de los platos, `head` dibuja el
  * título y ocupa `headSpace`; con `side`, el título va a la izquierda y la lista al lado.
+ * Con `plain`, los títulos no van en mayúsculas.
  */
 function build(ctx, sections, { left, right }, style, s, cols, gap = 0, lead = 0) {
   const ops = [];
@@ -83,7 +84,7 @@ function build(ctx, sections, { left, right }, style, s, cols, gap = 0, lead = 0
       side.forEach((text, n) => ops.push((dy) => put(ctx, text, left, start + pitch * 0.72 + n * 70 * p + dy, FONTS.title(60 * p), GOLD)));
     } else {
       const middle = y + (style.headSpace * p) / 2;
-      ops.push((dy) => style.head(ctx, title, middle + dy, p));
+      ops.push((dy) => style.head(ctx, style.plain ? side.join(' ') : title, middle + dy, p));
       y += style.headSpace * p + 14 * s;
     }
 
@@ -176,6 +177,37 @@ function script(ctx, text, y, px, room, color) {
   ctx.strokeText(text, W / 2, y, room);
 }
 
+/** El texto a la izquierda y el precio, grande, a la derecha. */
+function sideFoot(ctx, left, right, bottom, size, story) {
+  const w = price(ctx, { x: right, y: bottom, px: size, room: 860, font: FONTS.title, euro: 0.55, align: 'right' });
+  const { note } = state.settings;
+  if (!note) return;
+  const small = story ? 66 : 56;
+  const font = FONTS.italic(small);
+  ctx.font = font;
+  const room = Math.min(story ? 660 : 560, right - left - w - 60);
+  const lines = wrap(ctx, note, room);
+  lines.forEach((text, i) => put(ctx, text, left, bottom - (lines.length - 1 - i) * small * 1.2, font, mix(INK, CREAM, 0.3), 'left', room));
+}
+
+/** El precio y su texto, centrados. Devuelve hasta dónde pueden llegar los platos. */
+function centredFoot(ctx, bottom, story, byHand) {
+  const { note } = state.settings;
+  let y = bottom;
+  if (note) {
+    if (byHand) script(ctx, note, y, story ? 72 : 62, 1160, GOLD);
+    else {
+      let px = story ? 64 : 54;
+      ctx.font = FONTS.italic(px);
+      px *= Math.min(1, 1160 / ctx.measureText(note).width);
+      put(ctx, note, W / 2, y, FONTS.italic(px), INK, 'center');
+    }
+    y -= story ? 108 : 90;
+  }
+  price(ctx, { x: W / 2, y, px: story ? 180 : 150, room: 800, font: FONTS.price });
+  return y - (story ? 180 : 150);
+}
+
 /* ---------- Pizarra ---------- */
 
 async function pizarra(ctx, doc, h, story) {
@@ -263,16 +295,7 @@ async function editorial(ctx, doc, h, story) {
   let bottom = story ? h - 350 : h - 150;
   if (doc === 'menu') {
     const size = story ? 260 : 224;
-    const w = price(ctx, { x: right, y: bottom, px: size, room: 860, font: FONTS.title, euro: 0.55, align: 'right' });
-    const { note } = state.settings;
-    if (note) {
-      const small = story ? 66 : 56;
-      const font = FONTS.italic(small);
-      ctx.font = font;
-      const room = Math.min(story ? 660 : 560, right - left - w - 60);
-      const lines = wrap(ctx, note, room);
-      lines.forEach((text, i) => put(ctx, text, left, bottom - (lines.length - 1 - i) * small * 1.2, font, mix(INK, CREAM, 0.3), 'left', room));
-    }
+    sideFoot(ctx, left, right, bottom, size, story);
     bottom -= size * 0.98;
   }
   line(ctx, left, right, bottom, 10, GREEN);
@@ -368,10 +391,312 @@ async function azulejo(ctx, doc, h, story) {
   });
 }
 
+/* ---------- Diseños que ahorran tinta: papel blanco y líneas finas ---------- */
+
+function whitePaper(ctx, h) {
+  ctx.fillStyle = CREAM;
+  ctx.fillRect(0, 0, W, h);
+}
+
+async function filete(ctx, doc, h, story) {
+  whitePaper(ctx, h);
+  ctx.strokeStyle = GOLD;
+  for (const [at, width] of [[84, 4], [100, 2]]) {
+    ctx.lineWidth = width;
+    ctx.strokeRect(at, at, W - 2 * at, h - 2 * at);
+  }
+
+  let y = story ? 310 : 138;
+  y += await drawLogo(ctx, y, story ? 760 : 650);
+  const px = { menu: [124, 152], carta: [110, 130], fuera: [120, 142] }[doc][Number(story)];
+  y += 36 + px * 0.8;
+  spaced(ctx, TITLES[doc], y, px, px * 0.05);
+  y += story ? 80 : 60;
+  if (story && doc !== 'carta') {
+    y += 40;
+    script(ctx, today(), y, 96, 1300, GOLD);
+  } else ornament(ctx, y);
+
+  let bottom = story ? h - 330 : h - 160;
+  if (doc === 'menu') bottom = centredFoot(ctx, bottom, story);
+  else {
+    ornament(ctx, bottom);
+    bottom -= 70;
+  }
+  const head = (c, text, at, p, size = 54, gap = 11) => spaced(c, text, at + size * 0.34 * p, size * p, gap * p, GOLD);
+  body(ctx, doc, { left: 206, right: W - 206, top: y + 66, bottom, max: story ? 1.4 : 1.2 }, {
+    font: FONTS.sweet,
+    head,
+    headSpace: 80,
+    bullet: false,
+    label: (c, text, at, p) => head(c, text, at, p, 46, 4),
+  });
+}
+
+/** Una rama de olivo a línea, desde (0, 0) hacia la derecha y curvada hacia arriba. */
+function branch(ctx) {
+  const curve = (x) => -0.0016 * x * x;
+  for (let i = 0; i < 6; i += 1) {
+    const x = 26 + i * 36;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(x + (side > 0 ? 8 : 0), curve(x));
+      ctx.rotate(-Math.atan(0.0032 * x) + (side * 42 * Math.PI) / 180);
+      ctx.scale(1 - i * 0.07, 1 - i * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(19, -15, 46, -12, 62, 0);
+      ctx.bezierCurveTo(46, 12, 19, 15, 0, 0);
+      ctx.moveTo(4, 0);
+      ctx.lineTo(50, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(114, 0, 228, curve(228));
+  ctx.stroke();
+  for (const [x, y, side] of [[70, 26, -1], [142, -58, 1]]) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, 9, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.moveTo(x, y + 12 * side);
+    ctx.lineTo(x - 6, side < 0 ? -6 : -26);
+    ctx.stroke();
+  }
+}
+
+async function olivo(ctx, doc, h, story) {
+  whitePaper(ctx, h);
+  ctx.strokeStyle = GREEN;
+  ctx.fillStyle = CREAM;
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const [x, y, a, b] of [[104, 490, 1, 1], [W - 104, 490, -1, 1], [104, h - 490, 1, -1], [W - 104, h - 490, -1, -1]]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1.55 * a, 1.55 * b);
+    ctx.rotate((-62 * Math.PI) / 180);
+    branch(ctx);
+    ctx.restore();
+  }
+  ctx.lineCap = 'butt';
+
+  let y = story ? 310 : 132;
+  y += await drawLogo(ctx, y, story ? 740 : 650);
+  const px = { menu: [112, 140], carta: [108, 132], fuera: [112, 138] }[doc][Number(story)];
+  y += 40 + px * 0.8;
+  put(ctx, `${TITLES[doc][0]}${TITLES[doc].slice(1).toLowerCase()}`, W / 2, y, FONTS.title(px), GREEN, 'center', 1200);
+  const under = story ? doc !== 'carta' && today() : doc === 'menu' && 'Comida casera, todos los días';
+  if (under) {
+    y += story ? 118 : 92;
+    script(ctx, under, y, story ? 96 : 68, 1200, GOLD);
+  }
+
+  let bottom = story ? h - 330 : h - 140;
+  if (doc === 'menu') bottom = centredFoot(ctx, bottom, story, true);
+  const head = (c, text, at, p, size = 64) => {
+    put(c, text, W / 2, at + 10 * p, FONTS.title(size * p), GREEN, 'center');
+    const half = c.measureText(text).width / 2 + 30 * p;
+    line(c, W / 2 - half, W / 2 + half, at + 42 * p, 3, GOLD);
+  };
+  body(ctx, doc, { left: 296, right: W - 296, top: y + 70, bottom, max: story ? 1.35 : 1.15 }, {
+    font: (size) => FONTS.dish(size * 0.92),
+    head,
+    headSpace: 104,
+    plain: true,
+    bullet: false,
+    label: (c, _, at, p) => head(c, 'Por raciones o medias raciones', at, p, 54),
+  });
+}
+
+/** Los dos primeros apartados, en columnas separadas por una línea; el postre, debajo. */
+function newsColumns(ctx, doc, { left, right, top, bottom, max }) {
+  const all = sectionsOf(doc);
+  const last = all.find((x) => x.pairs);
+  const heads = all.filter((x) => x !== last);
+  const space = bottom - top;
+  const w = (right - left) / Math.max(1, heads.length);
+
+  const make = (s, lead = 0) => {
+    const p = Math.min(1.15, Math.max(0.62, s));
+    const font = FONTS.sweet(64 * s);
+    const pitch = 74 * s;
+    const title = (ops, text, center, y) => ops.push((dy) => {
+      spaced(ctx, text, y + 46 * p + dy, 60 * p, 4 * p, GREEN, center);
+      line(ctx, center - 60 * p, center + 60 * p, y + 88 * p + dy, 3, GOLD);
+    });
+    const list = (ops, names, center, room, from, apart) => {
+      let y = from;
+      ctx.font = font;
+      names.forEach((name, i) => {
+        if (i) y += apart;
+        for (const text of wrap(ctx, name, room)) {
+          const at = y + pitch * 0.75;
+          ops.push((dy) => put(ctx, text, center, at + dy, font, INK, 'center', room));
+          y += pitch;
+        }
+      });
+      return y;
+    };
+
+    const upper = [];
+    let upperHeight = 0;
+    heads.forEach(({ title: text, names }, i) => {
+      const center = left + w * (i + 0.5);
+      title(upper, text, center, 0);
+      upperHeight = Math.max(upperHeight, list(upper, names, center, w - 70, 124 * p, 32 * s + lead));
+    });
+
+    const lower = [];
+    let y = 0;
+    if (last) {
+      const { names, cakes } = last;
+      title(lower, last.title, W / 2, 0);
+      y = 112 * p;
+      const half = (right - left) / 2;
+      const each = Math.ceil(names.length / 2);
+      if (names.length === 1) y = list(lower, names, W / 2, half * 2, y, 0);
+      else if (names.length) y = Math.max(...[names.slice(0, each), names.slice(each)].map((part, i) => list(lower, part, left + half * (i + 0.5), half - 70, 112 * p, 6 * s)));
+      if (cakes.length) {
+        const italic = FONTS.italic(60 * s);
+        ctx.font = italic;
+        for (const text of cakeLines(ctx, cakes, right - left)) {
+          const at = y + pitch * 0.75;
+          lower.push((dy) => put(ctx, text, W / 2, at + dy, italic, GOLD, 'center', right - left));
+          y += pitch;
+        }
+      }
+    }
+    const between = heads.length && last ? 110 * p : 0;
+    return { upper, lower, upperHeight, lowerHeight: y, between, height: upperHeight + between + y };
+  };
+
+  let scale;
+  const { free } = fit((s) => { scale = s; return make(s); }, space, max);
+  const rows = Math.max(1, ...heads.map((x) => x.names.length));
+  const { upper, lower, upperHeight, lowerHeight, between } = make(scale, Math.min((free * 0.5) / rows, 30 * scale));
+
+  if (!heads.length) {
+    lower.forEach((op) => op(top + (space - lowerHeight) / 2));
+    return;
+  }
+  const region = space - lowerHeight - between; // el alto que queda para las columnas
+  upper.forEach((op) => op(top + Math.min((region - upperHeight) / 2, 110)));
+  const grey = mix(CREAM, INK, 0.4);
+  if (heads.length === 2) {
+    ctx.fillStyle = grey;
+    ctx.fillRect(W / 2 - 1.5, top, 3, region);
+  }
+  if (last) line(ctx, left, right, top + region + between * 0.4, 3, grey);
+  lower.forEach((op) => op(bottom - lowerHeight));
+}
+
+async function gaceta(ctx, doc, h, story) {
+  const [left, right] = [140, W - 140];
+  whitePaper(ctx, h);
+  let y = story ? 310 : 116;
+  y += await drawLogo(ctx, y, story ? 860 : 790);
+  y += 46;
+  line(ctx, left, right, y, 3, GREEN);
+  const px = { menu: [116, 136], carta: [110, 112], fuera: [114, 128] }[doc][Number(story)];
+  y += 34 + px * 0.76;
+  spaced(ctx, TITLES[doc], y, px, px * 0.08);
+  y += 42;
+  line(ctx, left, right, y, 3, GREEN);
+  line(ctx, left, right, y + 14, 8, GREEN);
+  y += 14;
+  if (story && doc !== 'carta') {
+    y += 100;
+    put(ctx, today(), W / 2, y, FONTS.italic(82), GOLD, 'center');
+  }
+
+  let bottom = story ? h - 350 : h - 130;
+  if (doc === 'menu') {
+    const size = story ? 190 : 156;
+    sideFoot(ctx, left, right, bottom, size, story);
+    bottom -= size * 1.06;
+  }
+  line(ctx, left, right, bottom, 8, GREEN);
+  const box = { left, right, top: y + 54, bottom: bottom - 46, max: story ? 1.35 : 1.15 };
+  if (doc !== 'fuera') newsColumns(ctx, doc, box);
+  else {
+    body(ctx, doc, { ...box, left: 170, right: W - 170 }, {
+      font: FONTS.sweet,
+      bullet: false,
+      label: (c, text, at, p) => {
+        spaced(c, text, at + 10 * p, 50 * p, 3 * p);
+        line(c, W / 2 - 60 * p, W / 2 + 60 * p, at + 40 * p, 3, GOLD);
+      },
+    });
+  }
+}
+
+// El mismo azulejo, solo en contorno
+const THIN = [
+  'M26 0A26 26 0 0 1 0 26M54 0A26 26 0 0 0 80 26M80 54A26 26 0 0 0 54 80M0 54A26 26 0 0 1 26 80',
+  'M13 0A13 13 0 0 1 0 13M67 0A13 13 0 0 0 80 13M80 67A13 13 0 0 0 67 80M0 67A13 13 0 0 1 13 80',
+];
+
+function thinTiles(ctx, top) {
+  const [left, n] = [100, 12];
+  const w = (W - 2 * left) / n;
+  const [rings, holes, star] = [...THIN, STAR].map((d) => new Path2D(d));
+  const dots = new Path2D();
+  dots.arc(40, 40, 9, 0, Math.PI * 2);
+  for (let i = 0; i < n; i += 1) {
+    ctx.save();
+    ctx.translate(left + i * w, top);
+    ctx.scale(w / 80, w / 80);
+    ctx.lineWidth = 2;
+    for (const [color, paths] of [[GREEN, [rings, star]], [GOLD, [holes, dots]]]) {
+      ctx.strokeStyle = color;
+      paths.forEach((path) => ctx.stroke(path));
+    }
+    ctx.restore();
+  }
+  ctx.strokeStyle = GREEN;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(left, top, W - 2 * left, w);
+  return w;
+}
+
+async function azulejoFino(ctx, doc, h, story) {
+  whitePaper(ctx, h);
+  const edge = story ? 130 : 94;
+  const tall = thinTiles(ctx, edge);
+  thinTiles(ctx, h - edge - tall);
+
+  let y = story ? 330 : edge + tall + 48;
+  y += await drawLogo(ctx, y, story ? 740 : 600);
+  const px = { menu: [108, 140], carta: [104, 128], fuera: [106, 134] }[doc][Number(story)];
+  y += 34 + px * 0.8;
+  put(ctx, TITLES[doc], W / 2, y, FONTS.title(px), GREEN, 'center', 1450);
+  if (story && doc !== 'carta') {
+    y += 116;
+    script(ctx, today(), y, 94, 1300, GOLD);
+  }
+
+  let bottom = story ? h - 340 : h - edge - tall - 54;
+  if (doc === 'menu') bottom = centredFoot(ctx, bottom, story);
+  body(ctx, doc, { left: 220, right: W - 220, top: y + 62, bottom, max: story ? 1.35 : 1.15 }, {
+    font: FONTS.sweet,
+    head: (c, text, at, p) => label(c, text, at, p, 50, 44, true),
+    headSpace: 92,
+    bullet: false,
+    label: (c, text, at, p) => label(c, text, at, p, 44, 44, true),
+  });
+}
+
 /**
  * Los diseños que se pueden elegir. El original está en document.js. `colors`
- * adapta la paleta y `draw` dibuja el documento en una hoja de W × `h`.
+ * adapta la paleta y `draw` dibuja el documento en una hoja de W × `h`. Los que
+ * llevan `saves` gastan poca tinta.
  */
+const forPrint = (p) => ({ ...p, accent: mix(p.accent, '#000000', 0.1), ...p.print, paper: '#ffffff' });
+
 export const DESIGNS = {
   original: { name: 'Original' },
   pizarra: {
@@ -381,4 +706,8 @@ export const DESIGNS = {
   },
   editorial: { name: 'Editorial', colors: (p) => ({ ...p, paper: lighter(p.paper, 0.7) }), draw: editorial },
   azulejo: { name: 'Azulejo', colors: (p) => ({ ...p, paper: lighter(p.paper, 0.4) }), draw: azulejo },
+  filete: { name: 'Filete', colors: forPrint, draw: filete, saves: true },
+  olivo: { name: 'Olivo', colors: forPrint, draw: olivo, saves: true },
+  gaceta: { name: 'Gaceta', colors: forPrint, draw: gaceta, saves: true },
+  azulejoFino: { name: 'Azulejo fino', colors: forPrint, draw: azulejoFino, saves: true },
 };
