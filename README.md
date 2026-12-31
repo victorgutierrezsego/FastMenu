@@ -1,12 +1,12 @@
 # Fast Menú
 
-App para preparar el menú del día, la carta de postres y los platos fuera de carta de El Portillo. Es una app web instalable: el mismo proyecto funciona en Android y en iPhone, sin tiendas de aplicaciones, y también sin conexión una vez abierta.
+App para preparar el menú del día, menús personalizados, la carta de postres y los platos fuera de carta de El Portillo. Es una app web instalable: el mismo proyecto funciona en Android y en iPhone, sin tiendas de aplicaciones, y también sin conexión una vez abierta.
 
 ## Dirección de la app
 
 https://victorgutierrezsego.github.io/FastMenu/
 
-Para publicar un cambio, sube el número de versión (`fastmenu-v12` en `sw.js` y todos los `?v=12` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
+Para publicar un cambio, sube el número de versión (`fastmenu-v13` en `sw.js` y todos los `?v=13` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
 
 Son públicos el código, el logo y los diseños. La app empieza sin platos; los que añadas se guardan solo en tu móvil.
 
@@ -24,10 +24,11 @@ Instálala antes de meter los platos. En iPhone, la app instalada no comparte da
 - La papelera elimina el plato de la lista; puedes deshacerlo durante unos segundos.
 - Los postres y las tartas son los mismos en el menú del día y en la carta.
 - Escribe las tartas con el nombre completo («Tarta de queso»). En el menú, bajo «Tartas», sale solo «Queso».
+- **Menú personalizado** es otro menú, con su título, precio, primeros, segundos y un texto para indicar qué incluye. Tiene sus propios platos, aparte de los del día, y los mismos diseños. El precio y el texto pueden quedar vacíos. Solo se descarga: en PDF, un folio A4 vertical entero, o en foto JPG del mismo tamaño.
 - **Fuera de carta** es una hoja aparte: cada plato lleva su propio precio, que puede quedar vacío. El apartado «Por raciones o medias raciones» lleva dos precios, entera y media. En esta hoja no sale el símbolo del euro.
 - **Diseño** (encima de la hoja, o en ☰) elige entre ocho diseños para cada documento. Filete, Olivo, Gaceta y Azulejo fino van sobre papel blanco y gastan poca tinta. Todos menos el Original están en `js/designs.js`.
 - **Colores** (encima de la hoja, o en ☰) elige una paleta para cada documento, con cualquier diseño. «Verde» es la original. Las paletas están en `PALETTES`, en `js/document.js`.
-- El PDF es un folio A4 apaisado con dos copias A5 y una guía para cortar por la mitad. Imprime en horizontal y al 100 %.
+- En los demás documentos, el PDF es un folio A4 apaisado con dos copias A5 y una guía para cortar por la mitad. Imprime en horizontal y al 100 %.
 - En iPhone, **Imprimir** abre el menú de compartir; ahí se elige «Imprimir» (hace falta una impresora AirPrint).
 - **Buscar**, en cada apartado de edición con ocho platos o más, filtra la lista por nombre, sin distinguir tildes ni mayúsculas.
 - **Ordenar**, en cada apartado de edición, permite arrastrar los platos para cambiar su orden.

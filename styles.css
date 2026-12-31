@@ -205,6 +205,7 @@ form { display: flex; flex-direction: column; gap: 14px; }
 .btn:active:not(:disabled) { transform: scale(.955); opacity: .88; transition-duration: .1s; }
 .btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .empty .btn { width: 100%; }
+.empty .btn + .btn { margin-top: 10px; }
 
 @media (max-width: 359px) {
   .tabs button { font-size: 13.5px; }
@@ -233,10 +234,12 @@ dialog h2 { padding: 4px; font: 700 22px/1.25 var(--serif); margin-bottom: 6px; 
 body:has(.dock) #toast { bottom: calc(env(safe-area-inset-bottom) + 88px); }
 /* Casi sin sombra detrás, para ver los colores de la hoja al elegirlos */
 dialog:has(.palettes)[open]::backdrop { background: rgb(20 25 18 / .1); }
-.looks { display: flex; gap: 10px; width: 100%; max-width: 656px; margin-inline: auto; padding: 14px 18px 0; }
+.looks { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; max-width: 656px; margin-inline: auto; padding: 14px 18px 0; }
 .looks + .preview { padding-top: 14px; }
 .look { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 14px; text-align: left; font-weight: 600; font-size: 16px; line-height: 1.2; background: #fff; border-radius: 14px; box-shadow: var(--lift); transition: transform .4s var(--spring); }
 .look:active { transform: scale(.955); transition-duration: .1s; }
+.look.wide { flex-basis: 100%; }
+.look > span { min-width: 0; overflow-wrap: anywhere; }
 .look svg { color: var(--accent); }
 .look small { display: block; color: var(--muted); font-weight: 400; font-size: 14px; }
 .palettes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 16px; }
@@ -292,6 +295,7 @@ dialog h3 { margin: 2px 4px 0; font: 600 15px/1.3 var(--sans); color: var(--mute
 .starting .home-actions > :nth-child(2) { animation-delay: .14s; }
 .starting .home-actions > :nth-child(3) { animation-delay: .21s; }
 .starting .home-actions > :nth-child(4) { animation-delay: .28s; }
+.starting .home-actions > :nth-child(5) { animation-delay: .35s; }
 
 /* Cambio de pantalla: la de abajo se queda atrás y la de arriba pasa por delante */
 .leaving { position: fixed; inset: 0; overflow: hidden; background: var(--table); pointer-events: none; will-change: transform; }
