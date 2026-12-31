@@ -1,9 +1,9 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber,
-} from './store.js?v=6';
-import { renderDocument, toPdf, toStory } from './document.js?v=6';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=6';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=6';
+} from './store.js?v=7';
+import { renderDocument, toPdf, toStory } from './document.js?v=7';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=7';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=7';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));

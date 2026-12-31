@@ -1,7 +1,7 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=6';
+import { state, active, priceNumber } from './store.js?v=7';
 
 const W = 1754;
 const H = 2480;
@@ -28,6 +28,13 @@ function image(name) {
     img.src = `img/${name}`;
   });
   return images[name];
+}
+
+/** El logo del restaurante, centrado; `y` es el borde de arriba. */
+async function drawLogo(ctx, y, width) {
+  const logo = await image('logo.png');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(logo, (W - width) / 2, y, width, (width * logo.height) / logo.width);
 }
 
 function put(ctx, text, x, y, font, color, align = 'left', max) {
@@ -182,6 +189,7 @@ function drawPrice(ctx) {
 
 async function drawMenu(ctx) {
   ctx.drawImage(await image('menu-fondo.jpg'), 0, 0);
+  await drawLogo(ctx, 48, 680);
   await menuBody(ctx, MENU_TOP, MENU_BOTTOM);
   drawPrice(ctx);
 }
@@ -256,6 +264,7 @@ function buildCarta(ctx, groups, s, extra = 0) {
 
 async function drawCarta(ctx) {
   ctx.drawImage(await image('carta-fondo.jpg'), 0, 0);
+  await drawLogo(ctx, 122, 740);
   cartaBody(ctx, CARTA_TOP, CARTA_BOTTOM);
 }
 
@@ -395,7 +404,7 @@ function fueraBody(ctx, top, bottom, max) {
 async function drawFuera(ctx) {
   const back = await image('menu-fondo.jpg');
   plainBack(ctx, back, H);
-  piece(ctx, back, 560, 40, 640, 200, 0, 12); // el logo, en el mismo sitio que en el menú
+  await drawLogo(ctx, 48, 680);
   put(ctx, 'FUERA DE CARTA', W / 2, 358, FONTS.title(124), GREEN, 'center');
   ornament(ctx, 440);
   fueraBody(ctx, 520, 2250, 1.15);
@@ -496,15 +505,14 @@ function today() {
  * botones. Se dibuja en las medidas de la hoja (`W` de ancho).
  */
 export async function toStory(doc) {
-  const [back, logo] = await Promise.all([image('menu-fondo.jpg'), image('logo.png'), loadFonts()]);
+  const [back] = await Promise.all([image('menu-fondo.jpg'), loadFonts()]);
   const [canvas, ctx] = canvasOf(SW, SH);
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(K, K);
   const full = SH / K;
   plainBack(ctx, back, full);
 
-  const wide = 790;
-  ctx.drawImage(logo, (W - wide) / 2, 325, wide, (wide * logo.height) / logo.width);
+  await drawLogo(ctx, 325, 790);
   const [title, px] = { menu: ['MENÚ DEL DÍA', 158], carta: ['CARTA DE POSTRES', 146], fuera: ['FUERA DE CARTA', 150] }[doc];
   put(ctx, title, W / 2, 690, FONTS.title(px), GREEN, 'center', 1500);
 
