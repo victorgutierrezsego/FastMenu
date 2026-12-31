@@ -5,9 +5,9 @@
 // document.js y este archivo se importan el uno al otro: aquí arriba no se puede
 // usar nada suyo fuera de una función.
 import {
-  W, INK, GREEN, GOLD, CREAM, FONTS, rgb, put, wrap, fit, spaced, label, ornament, drawLogo, fueraBody, cakeName, columns, today,
-} from './document.js?v=12';
-import { state, active, priceNumber } from './store.js?v=12';
+  W, INK, GREEN, GOLD, CREAM, FONTS, rgb, put, wrap, fit, spaced, label, ornament, drawLogo, fueraBody, cakeName, columns, today, squeeze,
+} from './document.js?v=13';
+import { active, priceNumber, textsOf } from './store.js?v=13';
 
 /** Mezcla dos colores; con `t` = 0 queda el primero y con 1, el segundo. */
 function mix(a, b, t) {
@@ -20,6 +20,31 @@ const lighter = (paper, t) => (isDark(paper) ? paper : mix(paper, '#ffffff', t))
 
 const TITLES = { menu: 'MENÚ DEL DÍA', carta: 'CARTA DE POSTRES', fuera: 'FUERA DE CARTA' };
 
+// El menú personalizado usa las mismas medidas que el menú del día
+const MENUS = ['menu', 'especial'];
+// Cuánto más grandes salen en él el precio y el texto que lo acompaña
+const PRICE_UP = 1.35;
+const NOTE_UP = 1.6;
+const like = (doc) => (doc === 'especial' ? 'menu' : doc);
+const dated = (doc) => doc === 'menu' || doc === 'fuera'; // en las historias llevan la fecha
+
+/**
+ * El título del documento, debajo de `y`; `draw(texto, altura, tamaño)` lo escribe. El
+ * del menú personalizado lo elige el usuario: se reduce hasta `room` o va en dos líneas.
+ * Devuelve la altura de su última línea.
+ */
+function heading(ctx, doc, y, px, { room, gap = 0, drop = 0.8, plain }, draw) {
+  let lines = [plain ? `${TITLES[doc]?.[0]}${TITLES[doc]?.slice(1).toLowerCase()}` : TITLES[doc]];
+  let size = px;
+  if (doc === 'especial') {
+    const { title } = textsOf(doc);
+    ({ lines, px: size } = squeeze(ctx, plain ? title : title.toLocaleUpperCase('es'), FONTS.title, px, room, gap));
+  }
+  const first = y + size * drop;
+  lines.forEach((text, i) => draw(text, first + i * size * 1.04, size));
+  return first + (lines.length - 1) * size * 1.04;
+}
+
 function line(ctx, x1, x2, y, width, color) {
   ctx.fillStyle = color;
   ctx.fillRect(x1, y - width / 2, x2 - x1, width);
@@ -28,7 +53,7 @@ function line(ctx, x1, x2, y, width, color) {
 /* ---------- Listas de platos ---------- */
 
 // Hasta dónde crece la letra de los platos cuando sobra sitio
-const LARGEST = { menu: 1.5, carta: 1.65, fuera: 1.35 };
+const LARGEST = { menu: 1.5, especial: 2.1, carta: 1.65, fuera: 1.35 };
 
 function sectionsOf(doc) {
   const names = (list) => active(list).map((d) => d.name);
@@ -38,7 +63,10 @@ function sectionsOf(doc) {
       { title: 'SEGUNDOS', side: ['Segundos'], names: names('segundos') },
       { title: 'POSTRE O CAFÉ', side: ['Postre', 'o café'], names: names('postres'), cakes: names('tartas').map(cakeName), pairs: true },
     ]
-    : [
+    : doc === 'especial' ? [
+      { title: 'PRIMEROS', side: ['Primeros'], names: names('primerosEspecial') },
+      { title: 'SEGUNDOS', side: ['Segundos'], names: names('segundosEspecial') },
+    ] : [
       { title: 'POSTRES', side: ['Postres'], names: names('postres') },
       { title: 'TARTAS', side: ['Tartas'], names: names('tartas') },
     ];
@@ -167,9 +195,9 @@ function body(ctx, doc, box, style) {
 /* ---------- Precio y textos a mano ---------- */
 
 /** El precio con su €, reducido si no cabe en `room`. Devuelve el ancho. */
-function price(ctx, { x, y, px, room, font, euro = 1, align = 'center' }) {
-  const number = priceNumber(state.settings.price);
-  let size = px;
+function price(ctx, doc, { x, y, px, room, font, euro = 1, align = 'center' }) {
+  const number = priceNumber(textsOf(doc).price);
+  let size = doc === 'especial' ? px * PRICE_UP : px;
   const measure = () => {
     ctx.font = font(size);
     const a = ctx.measureText(number).width;
@@ -200,35 +228,67 @@ function script(ctx, text, y, px, room, color) {
   ctx.strokeText(text, W / 2, y, room);
 }
 
-/** El texto a la izquierda y el precio, grande, a la derecha. */
-function sideFoot(ctx, left, right, bottom, size, story) {
-  const w = price(ctx, { x: right, y: bottom, px: size, room: 860, font: FONTS.title, euro: 0.55, align: 'right' });
-  const { note } = state.settings;
-  if (!note) return;
-  const small = story ? 66 : 56;
-  const font = FONTS.italic(small);
-  ctx.font = font;
-  const room = Math.min(story ? 660 : 560, right - left - w - 60);
-  const lines = wrap(ctx, note, room);
+/** El texto a la izquierda y el precio, grande, a la derecha. Devuelve el alto que ocupan. */
+function sideFoot(ctx, doc, left, right, bottom, px, story) {
+  const size = doc === 'especial' ? px * PRICE_UP : px;
+  const { price: cost, note } = textsOf(doc);
+  const w = cost ? price(ctx, doc, { x: right, y: bottom, px, room: 860, font: FONTS.title, euro: 0.55, align: 'right' }) : 0;
+  if (!note) return cost ? size : 0;
+  // El del menú personalizado puede ser más largo: ocupa más ancho y, si hace falta, se reduce
+  const most = doc === 'especial' ? 900 : story ? 660 : 560;
+  const room = cost ? Math.min(most, right - left - w - 60) : right - left;
+  let small = (story ? 66 : 56) * (doc === 'especial' ? NOTE_UP : 1);
+  let font;
+  let lines;
+  const set = () => {
+    font = FONTS.italic(small);
+    ctx.font = font;
+    lines = wrap(ctx, note, room);
+  };
+  set();
+  while (doc === 'especial' && cost && lines.length * small * 1.2 > size * 0.86 && small > 36) {
+    small -= 2;
+    set();
+  }
   lines.forEach((text, i) => put(ctx, text, left, bottom - (lines.length - 1 - i) * small * 1.2, font, mix(INK, CREAM, 0.3), 'left', room));
+  return cost ? size : lines.length * small * 1.2 + small * 0.4;
+}
+
+/**
+ * El texto bajo el precio, de abajo arriba: `draw` escribe cada línea. Solo el del menú
+ * personalizado, que puede ser largo, llega a partirse en dos. Devuelve la altura de la primera.
+ */
+function noteUp(ctx, doc, bottom, font, px, room, draw) {
+  const { note } = textsOf(doc);
+  if (doc !== 'especial') {
+    draw(note, bottom, px);
+    return bottom;
+  }
+  const { lines, px: size } = squeeze(ctx, note, font, px * NOTE_UP, room);
+  const top = bottom - (lines.length - 1) * size;
+  lines.forEach((text, i) => draw(text, top + i * size, size));
+  return top - Math.max(0, size - px) * 0.75;
 }
 
 /** El precio y su texto, centrados. Devuelve hasta dónde pueden llegar los platos. */
-function centredFoot(ctx, bottom, story, byHand) {
-  const { note } = state.settings;
+function centredFoot(ctx, doc, bottom, story, byHand) {
+  const { price: cost, note } = textsOf(doc);
+  const room = doc === 'especial' && !byHand ? 1420 : 1160;
   let y = bottom;
   if (note) {
-    if (byHand) script(ctx, note, y, story ? 72 : 62, 1160, GOLD);
-    else {
-      let px = story ? 64 : 54;
-      ctx.font = FONTS.italic(px);
-      px *= Math.min(1, 1160 / ctx.measureText(note).width);
-      put(ctx, note, W / 2, y, FONTS.italic(px), INK, 'center');
-    }
+    y = noteUp(ctx, doc, y, byHand ? FONTS.script : FONTS.italic, byHand ? (story ? 72 : 62) : (story ? 64 : 54), room, (text, at, size) => {
+      if (byHand) script(ctx, text, at, size, 1160, GOLD);
+      else {
+        ctx.font = FONTS.italic(size);
+        const px = size * Math.min(1, room / ctx.measureText(text).width);
+        put(ctx, text, W / 2, at, FONTS.italic(px), INK, 'center');
+      }
+    });
     y -= story ? 108 : 78;
   }
-  price(ctx, { x: W / 2, y, px: story ? 180 : 146, room: 800, font: FONTS.price });
-  return y - (story ? 170 : 126);
+  if (!cost) return y;
+  price(ctx, doc, { x: W / 2, y, px: story ? 180 : 146, room: 800, font: FONTS.price });
+  return y - (story ? 170 : 126) * (doc === 'especial' ? PRICE_UP : 1);
 }
 
 /* ---------- Pizarra ---------- */
@@ -258,25 +318,27 @@ async function pizarra(ctx, doc, h, story) {
 
   let y = story ? 310 : 88;
   y += await drawLogo(ctx, y, story ? 760 : 550);
-  const px = { menu: [120, 164], carta: [112, 138], fuera: [118, 148] }[doc][Number(story)];
-  y += (story ? 40 : 24) + px * 0.8;
-  spaced(ctx, TITLES[doc], y, px, px * 0.05);
-  const under = story ? doc !== 'carta' && today() : doc === 'menu' && 'Comida casera, todos los días';
+  const px = { menu: [120, 164], carta: [112, 138], fuera: [118, 148] }[like(doc)][Number(story)];
+  y = heading(ctx, doc, y + (story ? 40 : 24), px, { room: 1440, gap: 0.05 }, (text, at, size) => spaced(ctx, text, at, size, size * 0.05));
+  const under = story ? dated(doc) && today() : doc === 'menu' && 'Comida casera, todos los días';
   if (under) {
     y += story ? 124 : 80;
     script(ctx, under, y, story ? 100 : 64, 1300, INK);
   }
 
   // Por debajo de esta altura, las filas anchas tocarían las esquinas del marco
-  let bottom = story ? h - 330 : h - (doc === 'menu' ? 100 : 150);
-  if (doc === 'menu') {
-    const { note } = state.settings;
+  let bottom = story ? h - 330 : h - (MENUS.includes(doc) ? 100 : 150);
+  if (MENUS.includes(doc)) {
+    const { price: cost, note } = textsOf(doc);
     if (note) {
-      script(ctx, note, bottom, story ? 76 : 64, 1200, INK);
+      bottom = noteUp(ctx, doc, bottom, FONTS.script, story ? 76 : 64, 1200, (text, at, size) => script(ctx, text, at, size, 1200, INK));
       bottom -= story ? 116 : 82;
     }
-    price(ctx, { x: W / 2, y: bottom, px: story ? 190 : 150, room: 900, font: FONTS.price });
-    bottom -= story ? 180 : 130;
+    if (cost) {
+      price(ctx, doc, { x: W / 2, y: bottom, px: story ? 190 : 150, room: 900, font: FONTS.price });
+      bottom -= (story ? 180 : 130) * (doc === 'especial' ? PRICE_UP : 1);
+    }
+    if (!cost && !note) bottom -= 50;
   }
 
   const head = (c, text, at, p, size = 58, gap = 12) => {
@@ -303,23 +365,29 @@ async function editorial(ctx, doc, h, story) {
 
   const px = story ? 148 : 112;
   let y = (story ? 310 : 84) + px * 0.8;
-  const [a, b] = { menu: ['Menú', 'del día'], carta: ['Carta', 'de postres'], fuera: ['Fuera', 'de carta'] }[doc];
-  put(ctx, a, right, y, FONTS.title(px), GREEN, 'right');
-  y += px * 0.98;
-  put(ctx, b, right, y, FONTS.title(px), GREEN, 'right');
+  if (doc === 'especial') {
+    // A la derecha del logo; con una sola línea, a la altura de la segunda
+    const { lines, px: size } = squeeze(ctx, textsOf(doc).title, FONTS.title, px * 1.19, right - left - (story ? 640 : 560) - 50);
+    y += px * 0.98;
+    lines.forEach((text, i) => put(ctx, text, right, y - (lines.length - 1 - i) * size * 1.02, FONTS.title(size), GREEN, 'right'));
+  } else {
+    const [a, b] = { menu: ['Menú', 'del día'], carta: ['Carta', 'de postres'], fuera: ['Fuera', 'de carta'] }[doc];
+    put(ctx, a, right, y, FONTS.title(px), GREEN, 'right');
+    y += px * 0.98;
+    put(ctx, b, right, y, FONTS.title(px), GREEN, 'right');
+  }
   await drawLogo(ctx, (tall) => y + 14 - tall, story ? 640 : 560, left);
   y += story ? 78 : 56;
   line(ctx, left, right, y, 10, GREEN);
-  if (story && doc !== 'carta') {
+  if (story && dated(doc)) {
     y += 110;
     put(ctx, today(), left, y, FONTS.italic(84), GOLD);
   }
 
   let bottom = story ? h - 350 : h - 96;
-  if (doc === 'menu') {
+  if (MENUS.includes(doc)) {
     const size = story ? 260 : 190;
-    sideFoot(ctx, left, right, bottom, size, story);
-    bottom -= size * 0.94;
+    bottom -= sideFoot(ctx, doc, left, right, bottom, size, story) * 0.94;
   }
   line(ctx, left, right, bottom, 10, GREEN);
 
@@ -384,26 +452,28 @@ async function azulejo(ctx, doc, h, story) {
   tiles(ctx, h);
   let y = story ? 320 : 146;
   y += await drawLogo(ctx, y, story ? 720 : 530);
-  const px = { menu: [106, 146], carta: [100, 132], fuera: [104, 140] }[doc][Number(story)];
-  y += (story ? 34 : 22) + px * 0.8;
-  put(ctx, TITLES[doc], W / 2, y, FONTS.title(px), GREEN, 'center', 1250);
-  if (story && doc !== 'carta') {
+  const px = { menu: [106, 146], carta: [100, 132], fuera: [104, 140] }[like(doc)][Number(story)];
+  y = heading(ctx, doc, y + (story ? 34 : 22), px, { room: 1250 }, (text, at, size) => put(ctx, text, W / 2, at, FONTS.title(size), GREEN, 'center', 1250));
+  if (story && dated(doc)) {
     y += 116;
     script(ctx, today(), y, 92, 1150, GOLD);
   }
 
   let bottom = story ? h - 340 : h - 152;
-  if (doc === 'menu') {
-    const { note } = state.settings;
+  if (MENUS.includes(doc)) {
+    const { price: cost, note } = textsOf(doc);
     if (note) {
-      script(ctx, note, bottom, story ? 66 : 58, 1130, GOLD);
+      bottom = noteUp(ctx, doc, bottom, FONTS.script, story ? 66 : 58, 1130, (text, at, size) => script(ctx, text, at, size, 1130, GOLD));
       bottom -= story ? 106 : 78;
     }
-    const size = story ? 176 : 140;
-    const half = price(ctx, { x: W / 2, y: bottom, px: size, room: 700, font: FONTS.price }) / 2;
-    line(ctx, W / 2 - half - 216, W / 2 - half - 40, bottom - size * 0.3, 4, GOLD);
-    line(ctx, W / 2 + half + 40, W / 2 + half + 216, bottom - size * 0.3, 4, GOLD);
-    bottom -= story ? 166 : 122;
+    if (cost) {
+      const size = story ? 176 : 140;
+      const half = price(ctx, doc, { x: W / 2, y: bottom, px: size, room: 700, font: FONTS.price }) / 2;
+      const up = doc === 'especial' ? PRICE_UP : 1;
+      line(ctx, W / 2 - half - 216, W / 2 - half - 40, bottom - size * up * 0.3, 4, GOLD);
+      line(ctx, W / 2 + half + 40, W / 2 + half + 216, bottom - size * up * 0.3, 4, GOLD);
+      bottom -= (story ? 166 : 122) * up;
+    }
   }
 
   body(ctx, doc, { left: 160, right: W - 160, top: y + (story ? 60 : 46), bottom, max: LARGEST[doc] }, {
@@ -431,17 +501,16 @@ async function filete(ctx, doc, h, story) {
 
   let y = story ? 310 : 96;
   y += await drawLogo(ctx, y, story ? 760 : 550);
-  const px = { menu: [116, 152], carta: [110, 130], fuera: [114, 142] }[doc][Number(story)];
-  y += (story ? 36 : 22) + px * 0.8;
-  spaced(ctx, TITLES[doc], y, px, px * 0.05);
+  const px = { menu: [116, 152], carta: [110, 130], fuera: [114, 142] }[like(doc)][Number(story)];
+  y = heading(ctx, doc, y + (story ? 36 : 22), px, { room: 1460, gap: 0.05 }, (text, at, size) => spaced(ctx, text, at, size, size * 0.05));
   y += story ? 80 : 44;
-  if (story && doc !== 'carta') {
+  if (story && dated(doc)) {
     y += 40;
     script(ctx, today(), y, 96, 1300, GOLD);
   } else ornament(ctx, y);
 
   let bottom = story ? h - 330 : h - 108;
-  if (doc === 'menu') bottom = centredFoot(ctx, bottom, story);
+  if (MENUS.includes(doc)) bottom = centredFoot(ctx, doc, bottom, story);
   else {
     ornament(ctx, bottom);
     bottom -= story ? 60 : 40;
@@ -498,7 +567,7 @@ async function olivo(ctx, doc, h, story) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   // Arriba, en las esquinas. Abajo, junto al precio o, si no lo hay, tumbadas en el centro
-  const low = doc === 'menu'
+  const low = MENUS.includes(doc)
     ? [[86, h - 370, 1, -1, 62], [W - 86, h - 370, -1, -1, 62]]
     : [[W / 2 + 14, h - (story ? 220 : 76), 1, 1, 0], [W / 2 - 14, h - (story ? 220 : 76), -1, 1, 0]];
   for (const [x, y, a, b, turn] of [[86, 370, 1, 1, 62], [W - 86, 370, -1, 1, 62], ...low]) {
@@ -513,23 +582,22 @@ async function olivo(ctx, doc, h, story) {
 
   let y = story ? 310 : 78;
   y += await drawLogo(ctx, y, story ? 740 : 560);
-  const px = { menu: [108, 140], carta: [108, 132], fuera: [108, 138] }[doc][Number(story)];
-  y += (story ? 40 : 24) + px * 0.8;
-  put(ctx, `${TITLES[doc][0]}${TITLES[doc].slice(1).toLowerCase()}`, W / 2, y, FONTS.title(px), GREEN, 'center', 1200);
-  const under = story ? doc !== 'carta' && today() : doc === 'menu' && 'Comida casera, todos los días';
+  const px = { menu: [108, 140], carta: [108, 132], fuera: [108, 138] }[like(doc)][Number(story)];
+  y = heading(ctx, doc, y + (story ? 40 : 24), px, { room: 1180, plain: true }, (text, at, size) => put(ctx, text, W / 2, at, FONTS.title(size), GREEN, 'center', 1200));
+  const under = story ? dated(doc) && today() : doc === 'menu' && 'Comida casera, todos los días';
   if (under) {
     y += story ? 118 : 76;
     script(ctx, under, y, story ? 96 : 62, 1200, GOLD);
   }
 
-  let bottom = story ? h - 350 : h - (doc === 'menu' ? 84 : 200);
-  if (doc === 'menu') bottom = centredFoot(ctx, bottom, story, true);
+  let bottom = story ? h - 350 : h - (MENUS.includes(doc) ? 84 : 200);
+  if (MENUS.includes(doc)) bottom = centredFoot(ctx, doc, bottom, story, true);
   const head = (c, text, at, p, size = 64) => {
     put(c, text, W / 2, at + 10 * p, FONTS.title(size * p), GREEN, 'center');
     const half = c.measureText(text).width / 2 + 30 * p;
     line(c, W / 2 - half, W / 2 + half, at + 42 * p, 3, GOLD);
   };
-  body(ctx, doc, { left: 120, right: W - 120, top: y + (story ? 60 : doc === 'fuera' ? 72 : 32), bottom, max: LARGEST[doc] }, {
+  body(ctx, doc, { left: 120, right: W - 120, top: y + (story ? 60 : doc === 'fuera' ? 72 : doc === 'especial' ? 60 : 32), bottom, max: LARGEST[doc] }, {
     font: (size) => FONTS.dish(size * 0.92),
     head,
     headSpace: 104,
@@ -631,23 +699,21 @@ async function gaceta(ctx, doc, h, story) {
   y += await drawLogo(ctx, y, story ? 860 : 600);
   y += story ? 46 : 26;
   line(ctx, left, right, y, 3, GREEN);
-  const px = { menu: [104, 136], carta: [104, 126], fuera: [104, 132] }[doc][Number(story)];
-  y += (story ? 34 : 22) + px * 0.76;
-  spaced(ctx, TITLES[doc], y, px, px * 0.08);
+  const px = { menu: [104, 136], carta: [104, 126], fuera: [104, 132] }[like(doc)][Number(story)];
+  y = heading(ctx, doc, y + (story ? 34 : 22), px, { room: 1500, gap: 0.08, drop: 0.76 }, (text, at, size) => spaced(ctx, text, at, size, size * 0.08));
   y += story ? 42 : 28;
   line(ctx, left, right, y, 3, GREEN);
   line(ctx, left, right, y + 14, 8, GREEN);
   y += 14;
-  if (story && doc !== 'carta') {
+  if (story && dated(doc)) {
     y += 100;
     put(ctx, today(), W / 2, y, FONTS.italic(82), GOLD, 'center');
   }
 
   let bottom = story ? h - 350 : h - 88;
-  if (doc === 'menu') {
+  if (MENUS.includes(doc)) {
     const size = story ? 190 : 160;
-    sideFoot(ctx, left, right, bottom, size, story);
-    bottom -= size * 0.96;
+    bottom -= sideFoot(ctx, doc, left, right, bottom, size, story) * 0.96;
   }
   line(ctx, left, right, bottom, 8, GREEN);
   const box = { left, right, top: y + (story ? 50 : 32), bottom: bottom - (story ? 40 : 24), max: LARGEST[doc] };
@@ -701,16 +767,15 @@ async function azulejoFino(ctx, doc, h, story) {
 
   let y = story ? 330 : edge + tall + 28;
   y += await drawLogo(ctx, y, story ? 740 : 530);
-  const px = { menu: [106, 140], carta: [104, 128], fuera: [106, 134] }[doc][Number(story)];
-  y += (story ? 34 : 22) + px * 0.8;
-  put(ctx, TITLES[doc], W / 2, y, FONTS.title(px), GREEN, 'center', 1450);
-  if (story && doc !== 'carta') {
+  const px = { menu: [106, 140], carta: [104, 128], fuera: [106, 134] }[like(doc)][Number(story)];
+  y = heading(ctx, doc, y + (story ? 34 : 22), px, { room: 1450 }, (text, at, size) => put(ctx, text, W / 2, at, FONTS.title(size), GREEN, 'center', 1450));
+  if (story && dated(doc)) {
     y += 116;
     script(ctx, today(), y, 94, 1300, GOLD);
   }
 
   let bottom = story ? h - 340 : h - edge - tall - 36;
-  if (doc === 'menu') bottom = centredFoot(ctx, bottom, story);
+  if (MENUS.includes(doc)) bottom = centredFoot(ctx, doc, bottom, story);
   body(ctx, doc, { left: 100, right: W - 100, top: y + (story ? 60 : 46), bottom, max: LARGEST[doc] }, {
     font: FONTS.sweet,
     head: (c, text, at, p) => label(c, text, at, p, 50, 44, true),

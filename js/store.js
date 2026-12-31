@@ -9,11 +9,16 @@ export const LISTS = {
   tartas: { title: 'Tartas', one: 'tarta', fem: true, example: 'Tarta de queso' },
   fuera: { title: 'Fuera de carta', short: 'Platos', one: 'plato', priced: true },
   raciones: { title: 'Raciones', one: 'ración', fem: true, example: 'Calamares a la romana', priced: true, half: true },
+  // `copy` es su título en el mensaje para otro móvil, donde no puede repetirse
+  primerosEspecial: { title: 'Primeros', one: 'primero', copy: 'Primeros del menú personalizado' },
+  segundosEspecial: { title: 'Segundos', one: 'segundo', copy: 'Segundos del menú personalizado' },
 };
 
-// Los postres y las tartas son los mismos en el menú y en la carta.
+// Los postres y las tartas son los mismos en el menú y en la carta. El menú
+// personalizado tiene sus propios platos, para que no se mezclen con los del día.
 export const DOCS = {
   menu: { title: 'Menú del día', lists: ['primeros', 'segundos', 'postres', 'tartas'] },
+  especial: { title: 'Menú personalizado', lists: ['primerosEspecial', 'segundosEspecial'] },
   carta: { title: 'Carta de postres', lists: ['postres', 'tartas'] },
   fuera: { title: 'Fuera de carta', lists: ['fuera', 'raciones'] },
 };
@@ -28,8 +33,14 @@ const read = (key) => {
 
 function load() {
   const base = {
-    lists: { primeros: [], segundos: [], postres: [], tartas: [], fuera: [], raciones: [] },
-    settings: { price: '13', note: 'Pan y una bebida incluidos en el precio', designs: {}, colors: {} },
+    lists: Object.fromEntries(Object.keys(LISTS).map((k) => [k, []])),
+    settings: {
+      price: '13',
+      note: 'Pan y una bebida incluidos en el precio',
+      especial: { title: 'Menú especial', price: '', note: '' },
+      designs: {},
+      colors: {},
+    },
   };
   const saved = read(KEY);
   if (saved) {
@@ -71,6 +82,9 @@ export function save() {
     return false;
   }
 }
+
+/** El precio y el texto de un menú; en el personalizado, también su título. */
+export const textsOf = (doc) => (doc === 'especial' ? state.settings.especial : state.settings);
 
 export const active = (list) => state.lists[list].filter((d) => d.on);
 

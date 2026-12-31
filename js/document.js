@@ -1,8 +1,8 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=12';
-import { DESIGNS } from './designs.js?v=12';
+import { state, active, priceNumber, textsOf } from './store.js?v=13';
+import { DESIGNS } from './designs.js?v=13';
 
 export const W = 1754;
 const H = 2480;
@@ -167,6 +167,36 @@ export function wrap(ctx, text, max) {
   return lines;
 }
 
+/** Parte un texto en dos líneas de largo parecido, con la fuente en uso. */
+function halves(ctx, text) {
+  const words = text.split(/\s+/);
+  let best = [text];
+  let least = Infinity;
+  for (let i = 1; i < words.length; i += 1) {
+    const pair = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
+    const widest = Math.max(...pair.map((t) => ctx.measureText(t).width)) * (SMALL.test(words[i - 1]) ? 1.6 : 1);
+    if (widest < least) [best, least] = [pair, widest];
+  }
+  return best;
+}
+
+/**
+ * Ajusta un texto a `room`: reduce la letra y, si aun así quedaría pequeña, lo parte
+ * en dos líneas. `gap` es la separación entre letras, en proporción a su tamaño.
+ */
+export function squeeze(ctx, text, font, px, room, gap = 0) {
+  const width = (t) => {
+    ctx.font = font(px);
+    return ctx.measureText(t).width + gap * px * (t.length - 1);
+  };
+  const size = (lines) => Math.min(px, ...lines.map((t) => (px * room) / width(t)));
+  const one = size([text]);
+  if (one >= px * 0.76) return { lines: [text], px: one };
+  const lines = halves(ctx, text);
+  const two = Math.min(px * 0.84, size(lines));
+  return two > one ? { lines, px: two } : { lines: [text], px: one };
+}
+
 /** Reparte en dos columnas lo más igualadas posible, en orden. */
 export function columns(rows) {
   const lines = (list) => list.reduce((n, r) => n + r.length, 0);
@@ -194,8 +224,9 @@ export function fit(build, space, max = 1) {
 const MENU_TOP = 464;
 const MENU_BOTTOM = 2100;
 
-function buildMenu(ctx, sections, s) {
-  const p = Math.min(1.1, Math.max(0.6, s)); // los rótulos se reducen menos que el texto
+/** Con `single`, cada lista va en una sola columna, centrada en la hoja. */
+function buildMenu(ctx, sections, s, single = false) {
+  const p = Math.min(single ? 1.3 : 1.1, Math.max(0.6, s)); // los rótulos se reducen menos que el texto
   const size = 68.8 * s;
   const pitch = 81.4 * s;
   const ops = [];
@@ -203,8 +234,10 @@ function buildMenu(ctx, sections, s) {
 
   const block = (names) => {
     ctx.font = FONTS.dish(size);
-    const { tall, left, right } = columns(names.map((n) => wrap(ctx, n, s > 1 ? 700 : 740)));
-    [[left, 95], [right, 895]].forEach(([rows, x]) => {
+    const rows = names.map((n) => wrap(ctx, n, single ? 1480 : s > 1 ? 700 : 740));
+    const { tall, left, right } = single ? { tall: rows.flat().length } : columns(rows);
+    const widest = single && Math.max(...rows.flat().map((line) => ctx.measureText(line).width));
+    (single ? [[rows, (W - widest) / 2]] : [[left, 95], [right, 895]]).forEach(([rows, x]) => {
       let ty = y;
       for (const lines of rows) {
         const dot = ty - 23 * s;
@@ -216,7 +249,7 @@ function buildMenu(ctx, sections, s) {
         });
         for (const line of lines) {
           const at = ty;
-          ops.push((dy) => put(ctx, line, x + 33 * Math.max(1, s), at + dy, FONTS.dish(size), INK, 'left', 760));
+          ops.push((dy) => put(ctx, line, x + 33 * Math.max(1, s), at + dy, FONTS.dish(size), INK, 'left', single ? 1500 : 760));
           ty += pitch;
         }
       }
@@ -249,9 +282,23 @@ export const cakeName = (name) => {
   return short[0].toUpperCase() + short.slice(1);
 };
 
-function drawPrice(ctx) {
-  const { price, note } = state.settings;
-  const number = priceNumber(price);
+function drawPrice(ctx, doc) {
+  const { price, note } = textsOf(doc);
+  if (price) drawNumber(ctx, priceNumber(price));
+  if (!note) return;
+  const { lines, px, first, pitch } = noteOf(ctx, doc);
+  lines.forEach((line, i) => drawNote(ctx, line, first + i * pitch, px, lines.length < 2));
+}
+
+/** El texto bajo el precio. El del menú personalizado es más grande y puede ir en dos líneas. */
+function noteOf(ctx, doc) {
+  const { note } = textsOf(doc);
+  if (doc !== 'especial' || !note) return { lines: [note], px: 69, first: 2426, pitch: 0 };
+  const { lines, px } = squeeze(ctx, note, FONTS.script, 104, 1340);
+  return { lines, px, first: 2426 + Math.max(0, px - 69) * 0.8, pitch: px * 0.92 };
+}
+
+function drawNumber(ctx, number) {
   let size = 186;
   const measure = () => {
     ctx.font = FONTS.price(size);
@@ -269,23 +316,25 @@ function drawPrice(ctx) {
   const y = 2338 - (186 - size) * 0.3;
   put(ctx, number, x, y, FONTS.price(size), CREAM);
   put(ctx, '€', x + m.a + m.gap, y, FONTS.price(size * 0.84), CREAM);
+}
 
-  if (!note) return;
-  // Texto manuscrito entre dos rayas doradas, sin pisar las hojas de las esquinas
-  let px = 69;
+function drawNote(ctx, note, y, most, dashes) {
+  // Texto manuscrito, entre dos rayas doradas, sin pisar las hojas de las esquinas
+  let px = most;
   ctx.font = FONTS.script(px);
-  const room = 1130;
+  const room = most > 69 ? 1360 : 1130;
   const natural = ctx.measureText(note).width;
   if (natural > room) px = Math.max(34, (px * room) / natural);
-  put(ctx, note, W / 2, 2426, FONTS.script(px), GOLD, 'center', room);
+  put(ctx, note, W / 2, y, FONTS.script(px), GOLD, 'center', room);
   ctx.strokeStyle = GOLD;
   ctx.lineWidth = px * 0.03;
   ctx.lineJoin = 'round';
-  ctx.strokeText(note, W / 2, 2426, room);
+  ctx.strokeText(note, W / 2, y, room);
   const half = Math.min(natural, room) / 2;
+  if (!dashes || half > 565) return; // sin sitio para las rayas
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(W / 2 + side * (half + 85), 2408, 52, 2.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(W / 2 + side * (half + 85), y - 18, 52, 2.6, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -293,24 +342,70 @@ function drawPrice(ctx) {
 async function drawMenu(ctx) {
   ctx.drawImage(await image('menu-fondo.jpg'), 0, 0);
   await drawLogo(ctx, 48, 680);
-  await menuBody(ctx, MENU_TOP, MENU_BOTTOM);
-  drawPrice(ctx);
+  await menuBody(ctx, 'menu', MENU_TOP, MENU_BOTTOM);
+  drawPrice(ctx, 'menu');
+}
+
+/** El título del menú personalizado, desde la altura `y`. Devuelve la de su última línea. */
+function drawTitle(ctx, y, most) {
+  const { lines, px } = squeeze(ctx, textsOf('especial').title.toLocaleUpperCase('es'), FONTS.title, most, 1440);
+  lines.forEach((text, i) => put(ctx, text, W / 2, y + px * (0.76 + i * 1.04), FONTS.title(px), GREEN, 'center'));
+  return y + px * (0.76 + (lines.length - 1) * 1.04);
+}
+
+/** El recuadro verde del precio, tomado del fondo del menú. */
+const priceBox = (ctx, back, dy) => piece(ctx, back, 540, 2105, 674, 285, dy, 14);
+
+// Como el menú del día, pero el fondo ya lleva ese título: se usa sin él
+async function drawEspecial(ctx) {
+  const back = await image('menu-fondo.jpg');
+  const { price, note } = textsOf('especial');
+  plainBack(ctx, back, H);
+  await drawLogo(ctx, 48, 680);
+  const y = drawTitle(ctx, 266, 124) + 76;
+  ornament(ctx, y);
+  const { lines, first, pitch } = noteOf(ctx, 'especial');
+  const up = Math.max(0, first + (lines.length - 1) * pitch - 2418); // sitio para el texto
+  await menuBody(ctx, 'especial', y + 50, (price ? MENU_BOTTOM : note ? 2310 : 2400) - up, 1.75);
+  if (price) priceBox(ctx, back, -up);
+  ctx.translate(0, -up);
+  drawPrice(ctx, 'especial');
+}
+
+/** Reduce la letra si, al hacerlo, se parten menos nombres en varias líneas. */
+function calm(make, largest) {
+  const tall = (s) => make(s).height / s; // baja de golpe cuando desaparece una línea
+  let best = largest;
+  for (let s = largest - 0.02; s >= Math.min(largest, 1) * 0.92; s -= 0.02) if (tall(s) < tall(best) - 50) best = s;
+  return best;
 }
 
 /** Los platos, entre dos alturas; `max` es cuánto puede crecer la letra. */
-async function menuBody(ctx, top, bottom, max) {
+async function menuBody(ctx, doc, top, bottom, max) {
   const [t1, t2, t3] = await Promise.all(['titulo-1.png', 'titulo-2.png', 'titulo-3.png'].map(image));
   const names = (list) => active(list).map((d) => d.name);
-  const sections = [
+  const sections = (doc === 'especial' ? [
+    { img: t1, names: names('primerosEspecial'), cakes: [] },
+    { img: t2, names: names('segundosEspecial'), cakes: [] },
+  ] : [
     { img: t1, names: names('primeros'), cakes: [] },
     { img: t2, names: names('segundos'), cakes: [] },
     { img: t3, names: names('postres'), cakes: names('tartas').map(cakeName) },
-  ].filter((x) => x.names.length || x.cakes.length);
+  ]).filter((x) => x.names.length || x.cakes.length);
 
-  const { ops, free } = fit((s) => buildMenu(ctx, sections, s), bottom - top, max);
+  // El personalizado va en una o dos columnas: como salga la letra más grande
+  const [two, one] = [false, true].map((single) => {
+    const make = (s) => buildMenu(ctx, sections, s, single);
+    let scale;
+    fit((s) => { scale = s; return make(s); }, bottom - top, max);
+    return { single, scale: doc === 'especial' ? calm(make, scale) : scale };
+  });
+  const { single, scale } = doc === 'especial' && one.scale >= two.scale * 0.95 ? one : two;
+  const { ops, height } = buildMenu(ctx, sections, scale, single);
+  const free = Math.max(0, bottom - top - height);
   // El espacio sobrante se reparte entre secciones, con un tope
-  const gap = Math.min(free / (sections.length + 1), 90);
-  const start = top + Math.min((free - gap * (sections.length - 1)) / 2, 160);
+  const gap = Math.min(free / (sections.length + 1), doc === 'especial' ? 200 : 90);
+  const start = top + Math.min((free - gap * (sections.length - 1)) / 2, doc === 'especial' ? 220 : 160);
   let dy = start;
   for (const op of ops) {
     if (typeof op === 'function') op(dy);
@@ -529,7 +624,7 @@ async function drawFuera(ctx) {
   ornament(ctx, 2350);
 }
 
-const DRAW = { menu: drawMenu, carta: drawCarta, fuera: drawFuera };
+const DRAW = { menu: drawMenu, especial: drawEspecial, carta: drawCarta, fuera: drawFuera };
 
 /* ---------- Salida ---------- */
 
@@ -563,14 +658,25 @@ async function jpeg(canvas) {
 }
 
 /**
- * Devuelve el documento ('menu' | 'carta' | 'fuera') en dos JPEG: `page`, la hoja A5
- * para verla en pantalla, y `sheet`, el A4 apaisado con dos copias.
+ * Devuelve el documento ('menu' | 'especial' | 'carta' | 'fuera') en dos JPEG: `page`, la hoja A5
+ * para verla en pantalla, y `sheet`, el A4 apaisado con dos copias. El menú
+ * personalizado es una sola hoja A4 vertical: las dos son la misma imagen.
  */
 export const renderDocument = (doc) => inTurn(doc, async (design) => {
   await loadFonts();
-  const [page, ctx] = canvasOf(W, H);
+  const whole = doc === 'especial';
+  const [page, ctx] = whole ? canvasOf(H, W * 2) : canvasOf(W, H);
+  if (whole) {
+    // Se dibuja en las medidas de siempre, ampliadas a A4 a 300 ppp
+    ctx.scale(H / W, (W * 2) / H);
+    ctx.imageSmoothingQuality = 'high';
+  }
   if (design) await design(ctx, doc, H, false);
   else await DRAW[doc](ctx);
+  if (whole) {
+    const image = await jpeg(page);
+    return { page: image, sheet: image };
+  }
 
   const [sheet, sctx] = canvasOf(W * 2, H);
   sctx.drawImage(page, 0, 0);
@@ -662,10 +768,10 @@ export const toStory = (doc) => inTurn(doc, async (design) => {
   }
   if (doc === 'menu') {
     const down = 360; // el precio y su texto, más abajo que en la hoja
-    await menuBody(ctx, 850, 2090 + down, 1.35);
-    piece(ctx, back, 540, 2105, 674, 285, down, 14);
+    await menuBody(ctx, doc, 850, 2090 + down, 1.35);
+    priceBox(ctx, back, down);
     ctx.translate(0, down);
-    drawPrice(ctx);
+    drawPrice(ctx, doc);
   } else if (doc === 'fuera') {
     fueraBody(ctx, 870, 2640, 1.4);
     ornament(ctx, 2760);
@@ -679,8 +785,10 @@ export const toStory = (doc) => inTurn(doc, async (design) => {
 
 /* ---------- PDF ---------- */
 
-/** Envuelve el JPEG en un PDF A4 apaisado de una página. */
-export async function toPdf(jpeg) {
+/** Envuelve el JPEG en un PDF A4 de una página, apaisado o, con `upright`, vertical. */
+export async function toPdf(jpeg, upright = false) {
+  const [wide, high] = upright ? ['595.28', '841.89'] : ['841.89', '595.28'];
+  const [cols, rows] = upright ? [H, W * 2] : [W * 2, H];
   const enc = new TextEncoder();
   const parts = [];
   const offsets = [];
@@ -698,13 +806,13 @@ export async function toPdf(jpeg) {
   };
 
   const image = new Uint8Array(await jpeg.arrayBuffer());
-  const content = 'q 841.89 0 0 595.28 0 0 cm /Im0 Do Q';
+  const content = `q ${wide} 0 0 ${high} 0 0 cm /Im0 Do Q`;
   add('%PDF-1.4\n');
   add(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
   obj('<< /Type /Catalog /Pages 2 0 R >>');
   obj('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  obj('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
-  obj([`<< /Type /XObject /Subtype /Image /Width ${W * 2} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.length} >>\nstream\n`, image, '\nendstream']);
+  obj(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wide} ${high}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  obj([`<< /Type /XObject /Subtype /Image /Width ${cols} /Height ${rows} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.length} >>\nstream\n`, image, '\nendstream']);
   obj(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
 
   const xref = size;
