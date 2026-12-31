@@ -227,9 +227,16 @@ dialog h2 { padding: 4px; font: 700 22px/1.25 var(--serif); margin-bottom: 6px; 
 body:has(.dock) #toast { bottom: calc(env(safe-area-inset-bottom) + 88px); }
 /* Casi sin sombra detrás, para ver los colores de la hoja al elegirlos */
 dialog:has(.palettes)[open]::backdrop { background: rgb(20 25 18 / .1); }
+.looks { display: flex; gap: 10px; width: 100%; max-width: 656px; margin-inline: auto; padding: 14px 18px 0; }
+.looks + .preview { padding-top: 14px; }
+.look { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 14px; text-align: left; font-weight: 600; font-size: 16px; line-height: 1.2; background: #fff; border-radius: 14px; box-shadow: var(--lift); transition: transform .4s var(--spring); }
+.look:active { transform: scale(.955); transition-duration: .1s; }
+.look svg { color: var(--accent); }
+.look small { display: block; color: var(--muted); font-weight: 400; font-size: 14px; }
 .palettes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 16px; }
 .palette { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 8px 2px; border: 2px solid transparent; border-radius: 14px; font-size: 14px; }
 .palette[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.mini { width: 54px; height: 76px; stroke: none; border-radius: 5px; box-shadow: 0 0 0 1px rgb(0 0 0 / .16), 0 3px 8px rgb(40 30 10 / .16); }
 .swatch { display: flex; align-items: flex-end; justify-content: center; gap: 4px; width: 52px; height: 52px; padding-bottom: 10px; border: 1px solid rgb(0 0 0 / .18); border-radius: 12px; }
 .swatch i { width: 10px; height: 14px; border-radius: 3px; }
 .swatch i:first-child { height: 30px; }
