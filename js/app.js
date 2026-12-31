@@ -1,9 +1,12 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber,
-} from './store.js?v=8';
-import { renderDocument, toPdf, toStory, PALETTES } from './document.js?v=8';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=8';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=8';
+} from './store.js?v=9';
+import {
+  renderDocument, toPdf, toStory, PALETTES, colorsOf, lookOf,
+} from './document.js?v=9';
+import { DESIGNS } from './designs.js?v=9';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=9';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=9';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -28,6 +31,7 @@ const ICONS = {
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   sort: 'M5 9h14M5 15h14',
   colors: 'M12 3a9 9 0 100 18c1.6 0 2.1-1.1 1.6-2.3-.6-1.4.3-2.7 1.9-2.7H18a3 3 0 003-3c0-5.6-4-10-9-10M7.5 12v.1M9.5 7.8v.1M14.5 7.8v.1',
+  design: 'M4 4h16v16H4zM4 9.5h16M10 9.5V20',
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5v.1',
   share: 'M12 15V4M8 7l4-4 4 4M7 11H5v9h14v-9h-2',
 };
@@ -198,6 +202,13 @@ function viewDocument(doc) {
     return;
   }
 
+  const look = lookOf(doc);
+  const lookBtn = (kind, label, value) => h('button', { type: 'button', className: 'look', onclick: () => openLook(doc, kind) },
+    icon(kind === 'design' ? 'design' : 'colors'), h('span', {}, h('small', {}, label), value));
+  area.before(h('div', { className: 'looks' },
+    lookBtn('design', 'Diseño', DESIGNS[look.design].name),
+    lookBtn('palette', 'Colores', PALETTES[look.palette].name)));
+
   app.append(h('div', { className: 'dock' }, h('div', { className: 'row' },
     h('button', { type: 'button', className: 'btn', onclick: () => printDocument(doc) }, icon('print'), 'Imprimir'),
     h('button', { type: 'button', className: 'btn main', onclick: () => openStory(doc) }, icon('photo'), 'Instagram'))));
@@ -266,38 +277,90 @@ function openOptions(doc, hasDishes) {
   sheet.open(
     h('h2', {}, DOCS[doc].title),
     ...items,
-    sheetItem('colors', 'Cambiar colores', () => openColors(doc), !hasDishes),
+    sheetItem('design', 'Cambiar diseño', () => openLook(doc, 'design')),
+    sheetItem('colors', 'Cambiar colores', () => openLook(doc, 'palette')),
     sheetItem('down', 'Descargar e imprimir PDF', () => openPdf(doc), !hasDishes),
   );
 }
 
-function openColors(doc) {
+/** Dibujo pequeño de un diseño, con los colores en uso. */
+function miniature(design, palette) {
+  const c = colorsOf(design, palette);
+  // Cada trazo: el color y sus rectángulos [x, y, ancho, alto], en una hoja de 42 × 59
+  const text = (x, w, ...rows) => [c.ink, rows.map((y) => [x, y, w, 1.6])];
+  const parts = {
+    original: [
+      [c.main, [[11, 6, 20, 4], [14, 15, 14, 4], [14, 30, 14, 4], [12, 47, 18, 7]]],
+      text(5, 13, 22, 25.5, 37, 40.5), text(24, 13, 22, 25.5, 37, 40.5),
+    ],
+    pizarra: [
+      [c.accent, [[3, 3, 36, 0.9], [3, 55.1, 36, 0.9], [3, 3, 0.9, 53], [38.1, 3, 0.9, 53], [10, 8, 22, 4], [8, 18, 26, 1], [8, 32, 26, 1], [15, 46, 12, 5]]],
+      text(13, 16, 22, 25.5, 36, 39.5),
+    ],
+    editorial: [
+      [c.main, [[25, 5, 12, 2.6], [22, 9, 15, 2.6], [5, 14, 32, 1.6], [5, 45, 32, 1.6], [23, 49, 14, 5]]],
+      [c.accent, [[5, 19, 8, 2], [5, 33, 8, 2]]],
+      text(17, 18, 19, 22.5, 26, 33, 36.5, 40),
+    ],
+    azulejo: [
+      [c.main, [[0, 0, 42, 59]]],
+      [c.accent, [0, 1, 2, 3, 4, 5].flatMap((i) => [[2 + i * 7.2, 2, 2, 2], [2 + i * 7.2, 55, 2, 2]])
+        .concat([1, 2, 3, 4, 5, 6].flatMap((i) => [[2, 2 + i * 7.57, 2, 2], [38, 2 + i * 7.57, 2, 2]]))],
+      [c.paper, [[6, 6, 30, 47]]],
+      [c.main, [[12, 10, 18, 3.4], [15, 18, 12, 3], [15, 31, 12, 3], [15, 44, 12, 4]]],
+      text(13, 16, 23.5, 26.5, 36.5, 39.5),
+    ],
+  }[design];
+  const svg = icon('design');
+  svg.setAttribute('viewBox', '0 0 42 59');
+  svg.setAttribute('class', 'mini');
+  svg.style.background = c.paper;
+  svg.replaceChildren(...parts.map(([color, boxes]) => {
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', boxes.map(([x, y, w, t]) => `M${x} ${y}h${w}v${t}h${-w}z`).join(''));
+    path.setAttribute('fill', color);
+    return path;
+  }));
+  return svg;
+}
+
+function swatch(palette) {
+  const p = PALETTES[palette];
+  const box = h('span', { className: 'swatch' }, h('i'), h('i'), h('i'));
+  box.style.background = p.paper;
+  [p.main, p.accent, p.ink].forEach((color, i) => { box.children[i].style.background = color; });
+  return box;
+}
+
+/** Panel para elegir el diseño ('design') o los colores ('palette') de un documento. */
+function openLook(doc, kind) {
+  const [title, all, key, picture] = {
+    design: ['Cambiar diseño', DESIGNS, 'designs', (id) => miniature(id, lookOf(doc).palette)],
+    palette: ['Cambiar colores', PALETTES, 'colors', swatch],
+  }[kind];
   const { settings } = state;
-  settings.colors ??= {};
-  const chosen = () => (PALETTES[settings.colors[doc]] ? settings.colors[doc] : 'verde');
+  settings[key] ??= {};
+  const chosen = () => lookOf(doc)[kind];
   // La hoja se vuelve a dibujar detrás, con el panel abierto, para ir comparando
   const apply = (docs, id) => {
-    docs.forEach((d) => { settings.colors[d] = id; });
+    docs.forEach((d) => { settings[key][d] = id; });
     persist();
     options.forEach((o) => o.setAttribute('aria-pressed', o.dataset.id === chosen()));
     renderId += 1;
     viewDocument(doc);
   };
-  const options = Object.entries(PALETTES).map(([id, p]) => {
-    const swatch = h('span', { className: 'swatch' }, h('i'), h('i'), h('i'));
-    swatch.style.background = p.paper;
-    [p.main, p.accent, p.ink].forEach((color, i) => { swatch.children[i].style.background = color; });
+  const options = Object.entries(all).map(([id, { name }]) => {
     const option = h('button', {
       type: 'button',
       className: 'palette',
       'aria-pressed': String(id === chosen()),
       onclick: () => { if (id !== chosen()) apply([doc], id); },
-    }, swatch, p.name);
+    }, picture(id), name);
     option.dataset.id = id;
     return option;
   });
   sheet.open(
-    h('h2', {}, 'Cambiar colores'),
+    h('h2', {}, title),
     h('div', { className: 'palettes' }, options),
     h('div', { className: 'stack' },
       h('button', { type: 'button', className: 'btn main', onclick: () => sheet.close() }, 'Listo'),
@@ -307,7 +370,7 @@ function openColors(doc) {
         onclick: () => {
           apply(Object.keys(DOCS), chosen());
           sheet.close();
-          toast(`${PALETTES[chosen()].name} en los tres documentos`);
+          toast(`${all[chosen()].name} en los tres documentos`);
         },
       }, 'Usar en los tres documentos')),
   );
@@ -859,11 +922,16 @@ const HELP = [
     'Pulsa «Añadir plato nuevo» o «Añadir ración nueva», escribe el nombre y el precio y pulsa «Añadir». En las raciones hay dos precios: entera y media.',
     'Marca los que tengas hoy y vuelve con la flecha.',
   ], 'Para cambiar el precio de un plato, pulsa su lápiz. Si lo dejas vacío, sale sin precio. Las raciones van en su propio apartado de la hoja, «Por raciones o medias raciones».'],
+  ['Cambiar el diseño', [
+    'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Diseño», encima de la hoja.',
+    'Toca uno: Original, Pizarra, Editorial o Azulejo. La hoja cambia al momento, detrás del panel.',
+    'Pulsa «Listo», o «Usar en los tres documentos» para que todos queden iguales.',
+  ], 'Los platos y el precio no cambian, y cada diseño se puede combinar con cualquier color. «Pizarra» tiene el fondo oscuro: al imprimir gasta mucha tinta.'],
   ['Cambiar los colores', [
-    'Entra en el menú, en la carta o en «Fuera de carta», pulsa las tres rayas y elige «Cambiar colores».',
+    'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Colores», encima de la hoja.',
     'Toca un color: la hoja cambia al momento, detrás del panel.',
     'Pulsa «Listo», o «Usar en los tres documentos» para que todos queden iguales.',
-  ], '«Verde» es el diseño original. «Noche» tiene el fondo oscuro: queda muy bien en Instagram, pero al imprimir gasta mucha tinta.'],
+  ], '«Verde» es el color original. «Noche» tiene el fondo oscuro: queda muy bien en Instagram, pero al imprimir gasta mucha tinta.'],
   ['Descargar o imprimir', [
     'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Imprimir», abajo.',
     'Si prefieres guardar el PDF o enviarlo, pulsa las tres rayas y elige «Descargar e imprimir PDF».',

@@ -1,35 +1,49 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=8';
+import { state, active, priceNumber } from './store.js?v=9';
+import { DESIGNS } from './designs.js?v=9';
 
-const W = 1754;
+export const W = 1754;
 const H = 2480;
 
 // La primera es la original. `main` sustituye al verde y `accent`, al dorado.
+// `board` son los colores sobre fondo oscuro, para el diseño «Pizarra».
 export const PALETTES = {
-  verde: { name: 'Verde', paper: '#f9f0e1', main: '#173625', accent: '#b8893b', ink: '#1b1916' },
-  burdeos: { name: 'Burdeos', paper: '#fbf1e6', main: '#6a1a2b', accent: '#b8893b', ink: '#1f1614' },
-  azul: { name: 'Azul', paper: '#f5f4ef', main: '#1b3557', accent: '#b3813a', ink: '#171a1f' },
-  terracota: { name: 'Terracota', paper: '#fcf1e4', main: '#96412a', accent: '#6d7434', ink: '#221814' },
-  oliva: { name: 'Oliva', paper: '#f8f3e2', main: '#4f5a26', accent: '#b5652c', ink: '#1c1c14' },
-  gris: { name: 'Gris', paper: '#ffffff', main: '#262626', accent: '#767676', ink: '#111111' },
-  noche: { name: 'Noche', paper: '#15241d', main: '#dcb062', accent: '#c79a4e', ink: '#f6eddb' },
+  verde: { name: 'Verde', paper: '#f9f0e1', main: '#173625', accent: '#b8893b', ink: '#1b1916', board: { paper: '#173625', accent: '#e7bd70', ink: '#f7eedd' } },
+  burdeos: { name: 'Burdeos', paper: '#fbf1e6', main: '#6a1a2b', accent: '#b8893b', ink: '#1f1614', board: { paper: '#4f1422', accent: '#e6bb74', ink: '#f9ece0' } },
+  azul: { name: 'Azul', paper: '#f5f4ef', main: '#1b3557', accent: '#b3813a', ink: '#171a1f', board: { paper: '#182f4d', accent: '#e4bb72', ink: '#f2efe6' } },
+  terracota: { name: 'Terracota', paper: '#fcf1e4', main: '#96412a', accent: '#6d7434', ink: '#221814', board: { paper: '#74301e', accent: '#f2cb8d', ink: '#fcefe2' } },
+  oliva: { name: 'Oliva', paper: '#f8f3e2', main: '#4f5a26', accent: '#b5652c', ink: '#1c1c14', board: { paper: '#3c4520', accent: '#f0b679', ink: '#f6f1de' } },
+  gris: { name: 'Gris', paper: '#ffffff', main: '#262626', accent: '#767676', ink: '#111111', board: { paper: '#242424', accent: '#cfcfcf', ink: '#ffffff' } },
+  noche: { name: 'Noche', paper: '#15241d', main: '#dcb062', accent: '#c79a4e', ink: '#f6eddb', board: { paper: '#111413', accent: '#dcb062', ink: '#f6eddb' } },
 };
 
 // Colores con los que se está dibujando
-let INK;
-let GREEN;
-let GOLD;
-let CREAM;
+export let INK;
+export let GREEN;
+export let GOLD;
+export let CREAM;
 let tone = 'verde';
 
-function useColors(id) {
-  tone = PALETTES[id] ? id : 'verde';
-  ({ ink: INK, main: GREEN, accent: GOLD, paper: CREAM } = PALETTES[tone]);
+/** Los colores de una paleta en un diseño: cada uno la adapta a su fondo. */
+export const colorsOf = (design, palette) => DESIGNS[design].colors?.(PALETTES[palette]) ?? PALETTES[palette];
+
+/** Lo elegido para un documento; si no se ha tocado, el diseño y el color originales. */
+export function lookOf(doc) {
+  const { designs, colors } = state.settings;
+  return {
+    design: DESIGNS[designs?.[doc]] ? designs[doc] : 'original',
+    palette: PALETTES[colors?.[doc]] ? colors[doc] : 'verde',
+  };
 }
 
-const FONTS = {
+function useColors({ design, palette }) {
+  tone = palette;
+  ({ ink: INK, main: GREEN, accent: GOLD, paper: CREAM } = colorsOf(design, palette));
+}
+
+export const FONTS = {
   dish: (px) => `400 ${px}px "DM Sans"`,
   sweet: (px) => `400 ${px}px "Crimson Text"`,
   italic: (px) => `italic 400 ${px}px "Crimson Text"`,
@@ -38,7 +52,7 @@ const FONTS = {
   script: (px) => `400 ${px}px "Oooh Baby"`,
 };
 
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+export const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 
@@ -75,15 +89,17 @@ function recolor(canvas, from, to) {
   ctx.putImageData(pixels, 0, 0);
 }
 
-let tinted = { tone: null, images: {} };
+let tinted = { key: null, images: {} };
 
 /** La imagen con los colores en uso. Con los originales se usa tal cual. */
 async function image(name) {
   const original = await load(name);
-  if (tone === 'verde') return original;
-  if (tinted.tone !== tone) {
+  // El logo toma el color del texto, que en «Pizarra» es claro
+  if (tone === 'verde' && (name !== 'logo.png' || INK === PALETTES.verde.ink)) return original;
+  const key = tone + INK;
+  if (tinted.key !== key) {
     Object.values(tinted.images).forEach((c) => { c.width = c.height = 0; });
-    tinted = { tone, images: {} };
+    tinted = { key, images: {} };
   }
   if (tinted.images[name]) return tinted.images[name];
   const [canvas, ctx] = canvasOf(original.naturalWidth, original.naturalHeight);
@@ -110,14 +126,19 @@ function load(name) {
   return images[name];
 }
 
-/** El logo del restaurante, centrado; `y` es el borde de arriba. */
-async function drawLogo(ctx, y, width) {
+/**
+ * El logo del restaurante, centrado si no se indica `x`; `y` es el borde de arriba,
+ * o una función que lo calcula a partir del alto. Devuelve el alto.
+ */
+export async function drawLogo(ctx, y, width, x = (W - width) / 2) {
   const logo = await image('logo.png');
+  const tall = (width * logo.height) / logo.width;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(logo, (W - width) / 2, y, width, (width * logo.height) / logo.width);
+  ctx.drawImage(logo, x, typeof y === 'function' ? y(tall) : y, width, tall);
+  return tall;
 }
 
-function put(ctx, text, x, y, font, color, align = 'left', max) {
+export function put(ctx, text, x, y, font, color, align = 'left', max) {
   ctx.font = font;
   ctx.fillStyle = color;
   ctx.textAlign = align;
@@ -127,7 +148,7 @@ function put(ctx, text, x, y, font, color, align = 'left', max) {
 // Palabras que no deben quedar colgando al final de una línea.
 const SMALL = /^(a|al|con|de|del|e|el|en|la|las|los|o|sin|y)$/i;
 
-function wrap(ctx, text, max) {
+export function wrap(ctx, text, max) {
   const lines = [];
   let line = [];
   for (const word of text.split(/\s+/)) {
@@ -156,7 +177,7 @@ function columns(rows) {
 }
 
 /** Reduce la escala hasta que `build(escala)` quepa en el alto disponible. */
-function fit(build, space, max = 1) {
+export function fit(build, space, max = 1) {
   let s = max;
   let out = build(s);
   while (out.height > space && s > 0.2) {
@@ -221,7 +242,7 @@ function buildMenu(ctx, sections, s) {
 }
 
 // En el menú, bajo el rótulo "Tartas", "Tarta de queso" se escribe "Queso".
-const cakeName = (name) => {
+export const cakeName = (name) => {
   const short = name.replace(/^tarta (de |del |de la )/i, '');
   return short[0].toUpperCase() + short.slice(1);
 };
@@ -300,15 +321,20 @@ async function menuBody(ctx, top, bottom, max) {
 const CARTA_TOP = 600;
 const CARTA_BOTTOM = 2205;
 
-/** Texto centrado con las letras separadas (letterSpacing falta en iOS antiguos). */
-function spaced(ctx, text, y, px, gap) {
+/**
+ * Texto centrado con las letras separadas (letterSpacing falta en iOS antiguos).
+ * Devuelve el ancho.
+ */
+export function spaced(ctx, text, y, px, gap) {
   ctx.font = FONTS.title(px);
   const widths = [...text].map((c) => ctx.measureText(c).width);
-  let x = (W - widths.reduce((a, b) => a + b, 0) - gap * (text.length - 1)) / 2;
+  const width = widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1);
+  let x = (W - width) / 2;
   [...text].forEach((c, i) => {
     put(ctx, c, x, y, FONTS.title(px), GREEN);
     x += widths[i] + gap;
   });
+  return width;
 }
 
 // Dos columnas centradas, en orden de arriba abajo; `extra` separa las filas.
@@ -373,11 +399,11 @@ function plainBack(ctx, back, height) {
 }
 
 /** Rótulo verde como los del menú, para los apartados que no tienen imagen. */
-function label(ctx, text, y, p) {
-  ctx.font = FONTS.title(54 * p);
+export function label(ctx, text, y, p, px = 54, round = 20) {
+  ctx.font = FONTS.title(px * p);
   const w = ctx.measureText(text).width + 90 * p;
   const h = 88 * p;
-  const r = 20 * p;
+  const r = round * p;
   const x = (W - w) / 2;
   const top = y - h / 2;
   ctx.fillStyle = GREEN;
@@ -388,18 +414,19 @@ function label(ctx, text, y, p) {
   ctx.arcTo(x, top + h, x, top, r);
   ctx.arcTo(x, top, x + w, top, r);
   ctx.fill();
-  put(ctx, text, W / 2, y + 18 * p, FONTS.title(54 * p), CREAM, 'center');
+  put(ctx, text, W / 2, y + (px / 3) * p, FONTS.title(px * p), CREAM, 'center');
 }
 
 // Una columna: el nombre a la izquierda y los precios a la derecha, unidos por
 // puntos. Las raciones llevan dos precios, el de la entera y el de la media.
-function buildFuera(ctx, dishes, portions, s, extra = 0) {
+const FUERA = { left: 150, right: W - 150, font: FONTS.dish, bullet: true, label: (ctx, text, y, p) => label(ctx, text, y, p) };
+
+function buildFuera(ctx, dishes, portions, style, s, extra = 0) {
   const ops = [];
   const size = 68.8 * s;
   const pitch = 81.4 * s;
-  const left = 150;
-  const right = W - 150;
-  const indent = 36 * Math.max(1, s);
+  const { left, right } = style;
+  const indent = style.bullet ? 36 * Math.max(1, s) : 0;
   const priceFont = FONTS.price(80 * s);
   const headFont = FONTS.italic(62 * s);
   let y = 0;
@@ -411,12 +438,12 @@ function buildFuera(ctx, dishes, portions, s, extra = 0) {
   /** Una fila; `costs` son pares [precio, borde derecho] y `edge`, hasta dónde llega el nombre. */
   const row = (name, costs, edge) => {
     const shown = costs.filter(([cost]) => cost);
-    ctx.font = FONTS.dish(size);
+    ctx.font = style.font(size);
     const room = edge - left - indent;
     const lines = wrap(ctx, name, room);
     const end = left + indent + Math.min(room, ctx.measureText(lines.at(-1)).width);
     const dot = y - 23 * s;
-    ops.push((dy) => {
+    if (style.bullet) ops.push((dy) => {
       ctx.fillStyle = GOLD;
       ctx.beginPath();
       ctx.arc(left, dot + dy, 10.5 * s, 0, Math.PI * 2);
@@ -424,7 +451,7 @@ function buildFuera(ctx, dishes, portions, s, extra = 0) {
     });
     lines.forEach((line, n) => {
       const at = y + n * pitch;
-      ops.push((dy) => put(ctx, line, left + indent, at + dy, FONTS.dish(size), INK, 'left', room));
+      ops.push((dy) => put(ctx, line, left + indent, at + dy, style.font(size), INK, 'left', room));
     });
     y += (lines.length - 1) * pitch;
     if (!shown.length) return;
@@ -451,7 +478,7 @@ function buildFuera(ctx, dishes, portions, s, extra = 0) {
     const p = Math.min(1.1, Math.max(0.6, s));
     y += dishes.length ? 110 * p + extra : 50 * p;
     const middle = y;
-    ops.push((dy) => label(ctx, 'POR RACIONES O MEDIAS RACIONES', middle + dy, p));
+    ops.push((dy) => style.label(ctx, 'POR RACIONES O MEDIAS RACIONES', middle + dy, p, dishes.length > 0));
     y += 44 * p + 86 * s;
 
     const widest = (key, head) => Math.max(width(head, headFont), ...portions.map((d) => width(priceNumber(d[key]), priceFont)));
@@ -470,13 +497,14 @@ function buildFuera(ctx, dishes, portions, s, extra = 0) {
   return { ops, height: y + 26 * s };
 }
 
-function fueraBody(ctx, top, bottom, max) {
+export function fueraBody(ctx, top, bottom, max, options) {
+  const style = { ...FUERA, ...options };
   const dishes = active('fuera');
   const portions = active('raciones');
   const space = bottom - top;
   let scale;
-  const { free } = fit((s) => { scale = s; return buildFuera(ctx, dishes, portions, s); }, space, max);
-  const { ops, height } = buildFuera(ctx, dishes, portions, scale, Math.min(free / (dishes.length + portions.length), 80));
+  const { free } = fit((s) => { scale = s; return buildFuera(ctx, dishes, portions, style, s); }, space, max);
+  const { ops, height } = buildFuera(ctx, dishes, portions, style, scale, Math.min(free / (dishes.length + portions.length), 80));
   const dy = top + Math.min(Math.max(0, space - height) / 2, 260);
   ops.forEach((op) => op(dy));
 }
@@ -495,12 +523,14 @@ const DRAW = { menu: drawMenu, carta: drawCarta, fuera: drawFuera };
 
 /* ---------- Salida ---------- */
 
-// De uno en uno: dos dibujos a la vez con paletas distintas mezclarían los colores
+// De uno en uno: dos dibujos a la vez con paletas distintas mezclarían los colores.
+// `draw` recibe la función que dibuja el diseño elegido, si no es el original.
 let last = Promise.resolve();
 function inTurn(doc, draw) {
   const mine = last.then(() => {
-    useColors(state.settings.colors?.[doc]);
-    return draw();
+    const look = lookOf(doc);
+    useColors(look);
+    return draw(DESIGNS[look.design].draw);
   });
   last = mine.catch(() => {});
   return mine;
@@ -526,10 +556,11 @@ async function jpeg(canvas) {
  * Devuelve el documento ('menu' | 'carta' | 'fuera') en dos JPEG: `page`, la hoja A5
  * para verla en pantalla, y `sheet`, el A4 apaisado con dos copias.
  */
-export const renderDocument = (doc) => inTurn(doc, async () => {
+export const renderDocument = (doc) => inTurn(doc, async (design) => {
   await loadFonts();
   const [page, ctx] = canvasOf(W, H);
-  await DRAW[doc](ctx);
+  if (design) await design(ctx, doc, H, false);
+  else await DRAW[doc](ctx);
 
   const [sheet, sctx] = canvasOf(W * 2, H);
   sctx.drawImage(page, 0, 0);
@@ -585,7 +616,7 @@ function ornament(ctx, y) {
   ctx.fill();
 }
 
-function today() {
+export function today() {
   const text = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
   return text[0].toUpperCase() + text.slice(1);
 }
@@ -595,12 +626,17 @@ function today() {
  * papel. Deja unos 200 px libres arriba y abajo, donde Instagram pone sus
  * botones. Se dibuja en las medidas de la hoja (`W` de ancho).
  */
-export const toStory = (doc) => inTurn(doc, async () => {
-  const [back] = await Promise.all([image('menu-fondo.jpg'), loadFonts()]);
+export const toStory = (doc) => inTurn(doc, async (design) => {
+  await loadFonts();
   const [canvas, ctx] = canvasOf(SW, SH);
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(K, K);
   const full = SH / K;
+  if (design) {
+    await design(ctx, doc, full, true);
+    return jpeg(canvas);
+  }
+  const back = await image('menu-fondo.jpg');
   plainBack(ctx, back, full);
 
   await drawLogo(ctx, 325, 790);
