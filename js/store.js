@@ -7,12 +7,15 @@ export const LISTS = {
   segundos: { title: 'Segundos', one: 'segundo' },
   postres: { title: 'Postres', one: 'postre' },
   tartas: { title: 'Tartas', one: 'tarta', fem: true, example: 'Tarta de queso' },
+  fuera: { title: 'Fuera de carta', short: 'Platos', one: 'plato', priced: true },
+  raciones: { title: 'Raciones', one: 'ración', fem: true, example: 'Calamares a la romana', priced: true, half: true },
 };
 
 // Los postres y las tartas son los mismos en el menú y en la carta.
 export const DOCS = {
   menu: { title: 'Menú del día', lists: ['primeros', 'segundos', 'postres', 'tartas'] },
   carta: { title: 'Carta de postres', lists: ['postres', 'tartas'] },
+  fuera: { title: 'Fuera de carta', lists: ['fuera', 'raciones'] },
 };
 
 const read = (key) => {
@@ -25,7 +28,7 @@ const read = (key) => {
 
 function load() {
   const base = {
-    lists: { primeros: [], segundos: [], postres: [], tartas: [] },
+    lists: { primeros: [], segundos: [], postres: [], tartas: [], fuera: [], raciones: [] },
     settings: { price: '13', note: 'Pan y una bebida incluidos en el precio' },
   };
   const saved = read(KEY);
@@ -81,7 +84,7 @@ export function isoDay(d = new Date()) {
 }
 
 /** "12.5" -> "12,50"; lo que no sea un número se deja tal cual. */
-export function priceNumber(raw) {
+export function priceNumber(raw = '') {
   const text = raw.replace('€', '').trim();
   if (!/^\d+([.,]\d{1,2})?$/.test(text)) return text;
   const n = Number(text.replace(',', '.'));

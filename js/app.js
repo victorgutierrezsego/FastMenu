@@ -1,9 +1,9 @@
 import {
-  LISTS, DOCS, state, save, active, sameName, isoDay,
-} from './store.js?v=5';
-import { renderDocument, toPdf, toStory } from './document.js?v=5';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=5';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=5';
+  LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber,
+} from './store.js?v=6';
+import { renderDocument, toPdf, toStory } from './document.js?v=6';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=6';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=6';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -127,7 +127,7 @@ function render(direction, y = 0) {
 /* ---------- Pantalla principal ---------- */
 
 function plural(n, one) {
-  return `${n} ${one}${n === 1 ? '' : 's'}`;
+  return `${n} ${n === 1 ? one : `${one}s`.replace(/óns$/, 'ones')}`;
 }
 
 const homeRow = (name, text, hash) => h('button', { type: 'button', className: 'home-row', onclick: () => go(hash) },
@@ -139,6 +139,7 @@ function viewHome() {
     ? menu.map((l) => plural(active(l).length, LISTS[l].one)).join(', ')
     : 'Sin platos todavía';
   const sweets = DOCS.carta.lists;
+  const extras = DOCS.fuera.lists.filter((l) => active(l).length);
   const entry = (doc, text) => h('button', { type: 'button', className: 'home-btn', onclick: () => go(`#/ver/${doc}`) },
     h('span', {}, h('strong', {}, DOCS[doc].title), h('span', {}, text)), icon('next'));
 
@@ -149,6 +150,7 @@ function viewHome() {
       entry('carta', sweets.some((l) => active(l).length)
         ? sweets.map((l) => plural(active(l).length, LISTS[l].one)).join(', ')
         : 'Sin postres todavía'),
+      entry('fuera', extras.map((l) => plural(active(l).length, LISTS[l].one)).join(', ') || 'Sin platos todavía'),
       h('div', { className: 'card' },
         homeRow('help', 'Instrucciones', '#/ayuda'),
         homeRow('move', 'Copiar platos a otro móvil', '#/copiar'))),
@@ -157,7 +159,7 @@ function viewHome() {
 
 /* ---------- Vista del menú / carta ---------- */
 
-const FILE_NAME = { menu: 'menu-del-dia', carta: 'carta-de-postres' };
+const FILE_NAME = { menu: 'menu-del-dia', carta: 'carta-de-postres', fuera: 'fuera-de-carta' };
 
 // Último resultado de cada documento: si nada ha cambiado, se muestra al momento.
 const made = {};
@@ -166,6 +168,11 @@ const paper = (...content) => h('div', { className: 'paper' }, ...content);
 
 function viewDocument(doc) {
   const { title, lists } = DOCS[doc];
+  const [first, button] = {
+    menu: ['los primeros platos', 'Editar primeros'],
+    carta: ['los primeros postres', 'Editar postres'],
+    fuera: ['los platos fuera de carta', 'Añadir platos'],
+  }[doc];
   const hasDishes = lists.some((l) => active(l).length);
   const area = h('main', { className: 'preview' });
   current.pdf = null;
@@ -181,12 +188,12 @@ function viewDocument(doc) {
   if (!hasDishes) {
     const saved = lists.some((l) => state.lists[l].length);
     area.append(h('div', { className: 'empty' },
-      h('h2', {}, saved ? 'No hay nada marcado' : `Añade ${doc === 'menu' ? 'los primeros platos' : 'los primeros postres'}`),
+      h('h2', {}, saved ? 'No hay nada marcado' : `Añade ${first}`),
       h('p', {}, saved
         ? 'Marca lo que quieras servir y aquí verás el resultado.'
         : 'Se guardan en la app, así que otro día solo tendrás que marcarlos.'),
       h('button', { type: 'button', className: 'btn main', onclick: () => go(`#/editar/${doc}/${lists[0]}`) },
-        doc === 'menu' ? 'Editar primeros' : 'Editar postres')));
+        saved && doc === 'fuera' ? 'Editar platos' : button)));
     return;
   }
 
@@ -253,7 +260,7 @@ const sheetItem = (name, text, onclick, disabled) =>
 
 function openOptions(doc, hasDishes) {
   const items = DOCS[doc].lists.map((l) =>
-    sheetItem('edit', `Editar ${LISTS[l].title.toLowerCase()}`, () => go(`#/editar/${doc}/${l}`)));
+    sheetItem('edit', `Editar ${(LISTS[l].short ?? LISTS[l].title).toLowerCase()}`, () => go(`#/editar/${doc}/${l}`)));
   if (doc === 'menu') items.push(sheetItem('euro', 'Editar precio', () => go('#/precio')));
   sheet.open(
     h('h2', {}, DOCS[doc].title),
@@ -365,7 +372,14 @@ const clean = (form, name) => (form.elements[name]?.value ?? '').trim().replace(
 let cameFrom = null; // pestaña anterior, para deslizar desde ella
 
 function viewEdit(doc, list) {
-  const { title, one, fem, example } = LISTS[list];
+  const { one, fem, example, priced, half } = LISTS[list];
+  const title = LISTS[list].short ?? LISTS[list].title;
+  const costText = (d) => {
+    const price = priceNumber(d.price);
+    if (!half) return price || 'Sin precio';
+    const small = priceNumber(d.half);
+    return [price && `Entera ${price}`, small && `Media ${small}`].filter(Boolean).join(' · ') || 'Sin precio';
+  };
   const shared = DOCS.menu.lists.includes(list) && DOCS.carta.lists.includes(list);
   const parent = `#/ver/${doc}`;
   const items = h('ul', { className: 'dishes' });
@@ -481,7 +495,7 @@ function viewEdit(doc, list) {
     const all = state.lists[list];
     const n = active(list).length;
     hint.textContent = all.length
-      ? `${n} de ${all.length} en ${shared ? 'el menú y en la carta' : 'el menú'}`
+      ? `${n} de ${all.length} en ${shared ? 'el menú y en la carta' : priced ? 'la hoja' : 'el menú'}`
       : `Todavía no hay ${title.toLowerCase()}.`;
     clear.hidden = n === 0;
     sort.hidden = all.length < 2;
@@ -500,7 +514,7 @@ function viewEdit(doc, list) {
               checked: dish.on,
               onchange: (e) => { dish.on = e.target.checked; persist(); update(); },
             }),
-            h('span', { className: 'name' }, dish.name)),
+            h('span', { className: 'name' }, dish.name, priced && h('small', {}, costText(dish)))),
           iconBtn('edit', `Cambiar ${dish.name}`, () => editDish(dish)),
           iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish, row)),
           h('button', {
@@ -518,6 +532,12 @@ function viewEdit(doc, list) {
     update();
   }
 
+  const priceField = (label, name, placeholder, value = '') =>
+    field(label, { name, inputMode: 'decimal', maxLength: 12, placeholder, value });
+  const priceFields = (d = {}) => (half
+    ? h('div', { className: 'row' }, priceField('Precio entera', 'price', '12', d.price), priceField('Precio media', 'half', '7', d.half))
+    : priceField('Precio (opcional)', 'price', '14,50', d.price));
+
   function editDish(dish) {
     const form = h('form', {
       onsubmit: (e) => {
@@ -530,12 +550,15 @@ function viewEdit(doc, list) {
           return;
         }
         dish.name = name;
+        if (priced) dish.price = clean(form, 'price');
+        if (half) dish.half = clean(form, 'half');
         persist();
         sheet.close();
         draw();
       },
     },
     field('Nombre', { name: 'name', required: true, maxLength: 120, value: dish.name, oninput: (e) => e.target.setCustomValidity('') }),
+    priced && priceFields(dish),
     h('div', { className: 'row' },
       h('button', { type: 'button', className: 'btn', onclick: () => sheet.close() }, 'Cancelar'),
       h('button', { className: 'btn main' }, 'Guardar')));
@@ -562,6 +585,10 @@ function viewEdit(doc, list) {
       if (!name) return;
       const existing = state.lists[list].find((d) => sameName(d.name, name));
       const dish = existing ?? { name, on: true };
+      const price = clean(addForm, 'price');
+      if (priced && (price || !existing)) dish.price = price;
+      const small = clean(addForm, 'half');
+      if (half && (small || !existing)) dish.half = small;
       if (existing) {
         existing.on = true;
         toast(`${existing.name} ya estaba en la lista y ahora está en uso`);
@@ -575,7 +602,20 @@ function viewEdit(doc, list) {
       follow();
     },
   },
-  field(`Nombre ${fem ? 'de la' : 'del'} ${one}`, { name: 'name', placeholder: example, required: true, maxLength: 120, enterKeyHint: 'done' }),
+  field(`Nombre ${fem ? 'de la' : 'del'} ${one}`, {
+    name: 'name',
+    placeholder: example,
+    required: true,
+    maxLength: 120,
+    enterKeyHint: priced ? 'next' : 'done',
+    // Con precio, «Intro» pasa al siguiente campo en vez de guardar
+    onkeydown: (e) => {
+      if (!priced || e.key !== 'Enter' || e.isComposing || !e.target.value.trim()) return;
+      e.preventDefault();
+      addForm.elements.price.focus();
+    },
+  }),
+  priced && priceFields(),
   h('div', { className: 'row' },
     h('button', { type: 'button', className: 'btn', onclick: async () => { await fold(addBox); addRow.hidden = false; } }, 'Cerrar'),
     h('button', { className: 'btn main' }, 'Añadir')));
@@ -596,18 +636,18 @@ function viewEdit(doc, list) {
   const thumb = h('span', { className: 'thumb' });
   thumb.style.width = `calc((100% - 8px) / ${all.length})`;
   thumb.style.transform = `translateX(${at * 100}%)`;
-  const tabs = h('nav', { className: 'tabs', 'aria-label': 'Apartados' }, thumb,
+  const tabs = all.length > 1 && h('nav', { className: 'tabs', 'aria-label': 'Apartados' }, thumb,
     all.map((l, i) => h('button', {
       type: 'button',
       'aria-current': l === list ? 'page' : null,
       onclick: () => { if (l !== list) { cameFrom = i < at ? { at, side: -1 } : { at, side: 1 }; swap(`#/editar/${doc}/${l}`); } },
-    }, LISTS[l].title)));
+    }, LISTS[l].short ?? LISTS[l].title)));
 
   const body = h('div', {},
     h('div', { className: 'edit-head' }, h('h1', {}, `Editar ${title.toLowerCase()}`), clear),
     h('div', { className: 'edit-sub' }, hint, sort),
     h('div', { className: 'card' }, items, addRow, addBox));
-  app.replaceChildren(editBar(parent), h('main', { className: 'edit' }, tabs, body));
+  app.replaceChildren(editBar(parent), h('main', { className: 'edit' }, tabs || '', body));
   if (cameFrom) {
     run(thumb, [{ transform: `translateX(${cameFrom.at * 100}%)` }, { transform: `translateX(${at * 100}%)` }], 340);
     run(body, [{ transform: `translateX(${cameFrom.side * 36}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 340);
@@ -642,7 +682,7 @@ function viewPrice() {
 /* ---------- Copiar platos entre móviles ---------- */
 
 const countText = (lists) => Object.keys(LISTS).filter((l) => lists[l].length)
-  .map((l) => plural(lists[l].length, LISTS[l].one)).join(', ');
+  .map((l) => plural(lists[l].length, LISTS[l].one) + (l === 'fuera' ? ' fuera de carta' : '')).join(', ');
 
 function viewCopy() {
   const own = countText(state.lists);
@@ -769,17 +809,23 @@ const HELP = [
     'Pulsa las tres rayas y elige «Editar postres» o «Editar tartas».',
     'Marca lo que tengas y vuelve con la flecha.',
   ], 'Los postres y las tartas son los mismos en la carta y en el menú del día: si cambias uno, cambia en los dos. Escribe las tartas con el nombre completo, como «Tarta de queso»; en el menú saldrá solo «Queso».'],
+  ['Preparar los platos fuera de carta', [
+    'En la pantalla principal, entra en «Fuera de carta».',
+    'Pulsa las tres rayas y elige «Editar platos» o «Editar raciones».',
+    'Pulsa «Añadir plato nuevo» o «Añadir ración nueva», escribe el nombre y el precio y pulsa «Añadir». En las raciones hay dos precios: entera y media.',
+    'Marca los que tengas hoy y vuelve con la flecha.',
+  ], 'Para cambiar el precio de un plato, pulsa su lápiz. Si lo dejas vacío, sale sin precio. Las raciones van en su propio apartado de la hoja, «Por raciones o medias raciones».'],
   ['Descargar o imprimir', [
-    'Entra en el menú o en la carta y pulsa «Imprimir», abajo.',
+    'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Imprimir», abajo.',
     'Si prefieres guardar el PDF o enviarlo, pulsa las tres rayas y elige «Descargar e imprimir PDF».',
     'Imprime en A4, en horizontal y al 100 %.',
     'Corta el folio por la línea de puntos: salen dos copias iguales en A5.',
   ], 'En iPhone y iPad, «Imprimir» abre el menú de compartir: desliza hacia abajo y elige «Imprimir». La impresora tiene que ser compatible con AirPrint y estar en la misma wifi.'],
   ['Publicar en Instagram', [
-    'Entra en el menú o en la carta y pulsa «Instagram», abajo.',
+    'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Instagram», abajo.',
     'Pulsa «Compartir imagen» y elige Instagram en el menú que se abre.',
     'Elige «Historia» y publícala desde Instagram.',
-  ], 'El menú lleva la fecha de hoy. Si Instagram no aparece, guarda la imagen en el móvil y añádela a tu historia desde Instagram.'],
+  ], 'El menú y «Fuera de carta» llevan la fecha de hoy. Si Instagram no aparece, guarda la imagen en el móvil y añádela a tu historia desde Instagram.'],
   ['Copiar los platos a otro móvil', [
     'En el móvil que ya tiene los platos, entra en «Copiar platos a otro móvil» desde la pantalla principal.',
     'Pulsa «Enviar platos» y mándalo, por ejemplo, por WhatsApp.',

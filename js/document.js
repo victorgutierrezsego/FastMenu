@@ -1,7 +1,7 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=5';
+import { state, active, priceNumber } from './store.js?v=6';
 
 const W = 1754;
 const H = 2480;
@@ -272,6 +272,138 @@ function cartaBody(ctx, top, bottom, max) {
   ops.forEach((op) => op(dy));
 }
 
+/* ---------- Fuera de carta ---------- */
+
+/** Fondo del menú sin sus rótulos: solo el papel y las hojas de las esquinas. */
+function plainBack(ctx, back, height) {
+  ctx.drawImage(back, 0, 500, W, 1560, 0, 0, W, height);
+  piece(ctx, back, 0, 0, 260, 290, 0, 24);
+  piece(ctx, back, 1545, 0, 209, 260, 0, 24);
+  piece(ctx, back, 0, 2250, 180, 230, height - H, 24);
+  piece(ctx, back, 1595, 2290, 159, 190, height - H, 24);
+}
+
+/** Rótulo verde como los del menú, para los apartados que no tienen imagen. */
+function label(ctx, text, y, p) {
+  ctx.font = FONTS.title(54 * p);
+  const w = ctx.measureText(text).width + 90 * p;
+  const h = 88 * p;
+  const r = 20 * p;
+  const x = (W - w) / 2;
+  const top = y - h / 2;
+  ctx.fillStyle = GREEN;
+  ctx.beginPath();
+  ctx.moveTo(x + r, top);
+  ctx.arcTo(x + w, top, x + w, top + h, r);
+  ctx.arcTo(x + w, top + h, x, top + h, r);
+  ctx.arcTo(x, top + h, x, top, r);
+  ctx.arcTo(x, top, x + w, top, r);
+  ctx.fill();
+  put(ctx, text, W / 2, y + 18 * p, FONTS.title(54 * p), CREAM, 'center');
+}
+
+// Una columna: el nombre a la izquierda y los precios a la derecha, unidos por
+// puntos. Las raciones llevan dos precios, el de la entera y el de la media.
+function buildFuera(ctx, dishes, portions, s, extra = 0) {
+  const ops = [];
+  const size = 68.8 * s;
+  const pitch = 81.4 * s;
+  const left = 150;
+  const right = W - 150;
+  const indent = 36 * Math.max(1, s);
+  const priceFont = FONTS.price(80 * s);
+  const headFont = FONTS.italic(62 * s);
+  let y = 0;
+  const width = (text, font) => {
+    ctx.font = font;
+    return Math.min(420, ctx.measureText(text).width);
+  };
+
+  /** Una fila; `costs` son pares [precio, borde derecho] y `edge`, hasta dónde llega el nombre. */
+  const row = (name, costs, edge) => {
+    const shown = costs.filter(([cost]) => cost);
+    ctx.font = FONTS.dish(size);
+    const room = edge - left - indent;
+    const lines = wrap(ctx, name, room);
+    const end = left + indent + Math.min(room, ctx.measureText(lines.at(-1)).width);
+    const dot = y - 23 * s;
+    ops.push((dy) => {
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.arc(left, dot + dy, 10.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    lines.forEach((line, n) => {
+      const at = y + n * pitch;
+      ops.push((dy) => put(ctx, line, left + indent, at + dy, FONTS.dish(size), INK, 'left', room));
+    });
+    y += (lines.length - 1) * pitch;
+    if (!shown.length) return;
+    const at = y;
+    const until = shown[0][1] - width(shown[0][0], priceFont);
+    ops.push((dy) => {
+      shown.forEach(([cost, x]) => put(ctx, cost, x, at + dy, priceFont, GREEN, 'right', 420));
+      ctx.fillStyle = GOLD;
+      for (let x = until - 34 * s; x > end + 26 * s; x -= 24 * s) {
+        ctx.beginPath();
+        ctx.arc(x, at + dy - 4 * s, 3.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  };
+
+  dishes.forEach(({ name, price }, i) => {
+    y += i ? pitch + 40 * s + extra : 60 * s;
+    const cost = priceNumber(price);
+    row(name, [[cost, right]], cost ? right - width(cost, priceFont) - 110 * s : right);
+  });
+
+  if (portions.length) {
+    const p = Math.min(1.1, Math.max(0.6, s));
+    y += dishes.length ? 110 * p + extra : 50 * p;
+    const middle = y;
+    ops.push((dy) => label(ctx, 'POR RACIONES O MEDIAS RACIONES', middle + dy, p));
+    y += 44 * p + 86 * s;
+
+    const widest = (key, head) => Math.max(width(head, headFont), ...portions.map((d) => width(priceNumber(d[key]), priceFont)));
+    const whole = right - widest('half', 'Media') - 80 * s; // borde derecho de «Entera»
+    const edge = whole - widest('price', 'Entera') - 90 * s;
+    const heads = y;
+    ops.push((dy) => {
+      put(ctx, 'Entera', whole, heads + dy, headFont, GOLD, 'right');
+      put(ctx, 'Media', right, heads + dy, headFont, GOLD, 'right');
+    });
+    portions.forEach(({ name, price, half }, i) => {
+      y += i ? pitch + 40 * s + extra : 96 * s;
+      row(name, [[priceNumber(price), whole], [priceNumber(half), right]], edge);
+    });
+  }
+  return { ops, height: y + 26 * s };
+}
+
+function fueraBody(ctx, top, bottom, max) {
+  const dishes = active('fuera');
+  const portions = active('raciones');
+  const space = bottom - top;
+  let scale;
+  const { free } = fit((s) => { scale = s; return buildFuera(ctx, dishes, portions, s); }, space, max);
+  const { ops, height } = buildFuera(ctx, dishes, portions, scale, Math.min(free / (dishes.length + portions.length), 80));
+  const dy = top + Math.min(Math.max(0, space - height) / 2, 260);
+  ops.forEach((op) => op(dy));
+}
+
+async function drawFuera(ctx) {
+  const back = await image('menu-fondo.jpg');
+  plainBack(ctx, back, H);
+  piece(ctx, back, 560, 40, 640, 200, 0, 12); // el logo, en el mismo sitio que en el menú
+  put(ctx, 'FUERA DE CARTA', W / 2, 358, FONTS.title(124), GREEN, 'center');
+  ornament(ctx, 440);
+  fueraBody(ctx, 520, 2250, 1.15);
+  ornament(ctx, 2350);
+}
+
+const DRAW = { menu: drawMenu, carta: drawCarta, fuera: drawFuera };
+
 /* ---------- Salida ---------- */
 
 const loadFonts = () => Promise.all(Object.values(FONTS).map((f) => document.fonts.load(f(20), 'Añ1€')));
@@ -291,13 +423,13 @@ async function jpeg(canvas) {
 }
 
 /**
- * Devuelve el documento ('menu' | 'carta') en dos JPEG: `page`, la hoja A5
+ * Devuelve el documento ('menu' | 'carta' | 'fuera') en dos JPEG: `page`, la hoja A5
  * para verla en pantalla, y `sheet`, el A4 apaisado con dos copias.
  */
 export async function renderDocument(doc) {
   await loadFonts();
   const [page, ctx] = canvasOf(W, H);
-  await (doc === 'menu' ? drawMenu : drawCarta)(ctx);
+  await DRAW[doc](ctx);
 
   const [sheet, sctx] = canvasOf(W * 2, H);
   sctx.drawImage(page, 0, 0);
@@ -369,27 +501,29 @@ export async function toStory(doc) {
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(K, K);
   const full = SH / K;
-  ctx.drawImage(back, 0, 500, W, 1560, 0, 0, W, full);
-  piece(ctx, back, 0, 0, 260, 290, 0, 24);
-  piece(ctx, back, 1545, 0, 209, 260, 0, 24);
-  piece(ctx, back, 0, 2250, 180, 230, full - H, 24);
-  piece(ctx, back, 1595, 2290, 159, 190, full - H, 24);
+  plainBack(ctx, back, full);
 
   const wide = 790;
   ctx.drawImage(logo, (W - wide) / 2, 325, wide, (wide * logo.height) / logo.width);
-  put(ctx, doc === 'menu' ? 'MENÚ DEL DÍA' : 'CARTA DE POSTRES', W / 2, 690, FONTS.title(doc === 'menu' ? 158 : 146), GREEN, 'center', 1500);
+  const [title, px] = { menu: ['MENÚ DEL DÍA', 158], carta: ['CARTA DE POSTRES', 146], fuera: ['FUERA DE CARTA', 150] }[doc];
+  put(ctx, title, W / 2, 690, FONTS.title(px), GREEN, 'center', 1500);
 
-  if (doc === 'menu') {
+  if (doc !== 'carta') {
     put(ctx, today(), W / 2, 800, FONTS.script(104), GOLD, 'center', 1400);
     ctx.strokeStyle = GOLD;
     ctx.lineWidth = 3;
     ctx.lineJoin = 'round';
     ctx.strokeText(today(), W / 2, 800, 1400);
+  }
+  if (doc === 'menu') {
     const down = 360; // el precio y su texto, más abajo que en la hoja
     await menuBody(ctx, 850, 2090 + down, 1.35);
     piece(ctx, back, 540, 2105, 674, 285, down, 14);
     ctx.translate(0, down);
     drawPrice(ctx);
+  } else if (doc === 'fuera') {
+    fueraBody(ctx, 870, 2640, 1.4);
+    ornament(ctx, 2760);
   } else {
     ornament(ctx, 780);
     cartaBody(ctx, 850, 2640, 1.4);
