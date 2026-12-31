@@ -1,12 +1,12 @@
 # Fast Menú
 
-App para preparar el menú del día y la carta de postres de El Portillo. Es una app web instalable: el mismo proyecto funciona en Android y en iPhone, sin tiendas de aplicaciones, y también sin conexión una vez abierta.
+App para preparar el menú del día, la carta de postres y los platos fuera de carta de El Portillo. Es una app web instalable: el mismo proyecto funciona en Android y en iPhone, sin tiendas de aplicaciones, y también sin conexión una vez abierta.
 
 ## Dirección de la app
 
 https://victorgutierrezsego.github.io/FastMenu/
 
-Para publicar un cambio, sube el número de versión (`fastmenu-v5` en `sw.js` y todos los `?v=5` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
+Para publicar un cambio, sube el número de versión (`fastmenu-v6` en `sw.js` y todos los `?v=6` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
 
 Son públicos el código, el logo y los diseños. La app empieza sin platos; los que añadas se guardan solo en tu móvil.
 
@@ -24,10 +24,11 @@ Instálala antes de meter los platos. En iPhone, la app instalada no comparte da
 - La papelera elimina el plato de la lista; puedes deshacerlo durante unos segundos.
 - Los postres y las tartas son los mismos en el menú del día y en la carta.
 - Escribe las tartas con el nombre completo («Tarta de queso»). En el menú, bajo «Tartas», sale solo «Queso».
+- **Fuera de carta** es una hoja aparte: cada plato lleva su propio precio, que puede quedar vacío. El apartado «Por raciones o medias raciones» lleva dos precios, entera y media. En esta hoja no sale el símbolo del euro.
 - El PDF es un folio A4 apaisado con dos copias A5 y una guía para cortar por la mitad. Imprime en horizontal y al 100 %.
 - En iPhone, **Imprimir** abre el menú de compartir; ahí se elige «Imprimir» (hace falta una impresora AirPrint).
 - **Ordenar**, en cada apartado de edición, permite arrastrar los platos para cambiar su orden.
-- **Instagram** prepara una imagen JPG vertical (1080 × 1920), con la fecha en el menú del día, y abre el menú de compartir para publicarla en una historia.
+- **Instagram** prepara una imagen JPG vertical (1080 × 1920), con la fecha en el menú del día y en «Fuera de carta», y abre el menú de compartir para publicarla en una historia.
 - La letra se reduce sola si hay muchos platos, para que todo quepa.
 - La carta de postres se reparte en dos columnas.
 - **Copiar platos a otro móvil** crea un mensaje con todos los platos y el precio. En el otro móvil se pega en esa misma pantalla, y se elige entre añadir los que faltan o sustituirlos todos.
