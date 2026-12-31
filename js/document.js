@@ -1,14 +1,33 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber } from './store.js?v=7';
+import { state, active, priceNumber } from './store.js?v=8';
 
 const W = 1754;
 const H = 2480;
-const INK = '#1b1916';
-const GREEN = '#173625';
-const GOLD = '#b8893b';
-const CREAM = '#f9f0e1';
+
+// La primera es la original. `main` sustituye al verde y `accent`, al dorado.
+export const PALETTES = {
+  verde: { name: 'Verde', paper: '#f9f0e1', main: '#173625', accent: '#b8893b', ink: '#1b1916' },
+  burdeos: { name: 'Burdeos', paper: '#fbf1e6', main: '#6a1a2b', accent: '#b8893b', ink: '#1f1614' },
+  azul: { name: 'Azul', paper: '#f5f4ef', main: '#1b3557', accent: '#b3813a', ink: '#171a1f' },
+  terracota: { name: 'Terracota', paper: '#fcf1e4', main: '#96412a', accent: '#6d7434', ink: '#221814' },
+  oliva: { name: 'Oliva', paper: '#f8f3e2', main: '#4f5a26', accent: '#b5652c', ink: '#1c1c14' },
+  gris: { name: 'Gris', paper: '#ffffff', main: '#262626', accent: '#767676', ink: '#111111' },
+  noche: { name: 'Noche', paper: '#15241d', main: '#dcb062', accent: '#c79a4e', ink: '#f6eddb' },
+};
+
+// Colores con los que se está dibujando
+let INK;
+let GREEN;
+let GOLD;
+let CREAM;
+let tone = 'verde';
+
+function useColors(id) {
+  tone = PALETTES[id] ? id : 'verde';
+  ({ ink: INK, main: GREEN, accent: GOLD, paper: CREAM } = PALETTES[tone]);
+}
 
 const FONTS = {
   dish: (px) => `400 ${px}px "DM Sans"`,
@@ -19,8 +38,69 @@ const FONTS = {
   script: (px) => `400 ${px}px "Oooh Baby"`,
 };
 
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const minus = (a, b) => a.map((v, i) => v - b[i]);
+
+/**
+ * Cambia los colores de una imagen. Cada píxel se descompone en papel, verde y
+ * dorado, y se vuelve a mezclar con los colores nuevos: así se conservan la
+ * textura del papel y los bordes suaves.
+ */
+function recolor(canvas, from, to) {
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = pixels;
+  const p = rgb(from.paper);
+  const u = minus(rgb(from.main), p);
+  const v = minus(rgb(from.accent), p);
+  const q = rgb(to.paper);
+  const du = minus(minus(rgb(to.main), q), u);
+  const dv = minus(minus(rgb(to.accent), q), v);
+  const [uu, uv, vv] = [dot(u, u), dot(u, v), dot(v, v)];
+  const det = uu * vv - uv * uv;
+  // Cuánto verde (ka) y cuánto dorado (kb) aporta cada canal
+  const ka = u.map((x, i) => (x * vv - v[i] * uv) / det);
+  const kb = v.map((x, i) => (x * uu - u[i] * uv) / det);
+  const m = [0, 1, 2].map((o) => [0, 1, 2].map((i) => (o === i ? 1 : 0) + du[o] * ka[i] + dv[o] * kb[i]));
+  const add = m.map((row, o) => q[o] - dot(row, p));
+  const [[a, b, c], [d, e, f], [g, h, k]] = m;
+  const [x, y, z] = add;
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, s, t] = [data[i], data[i + 1], data[i + 2]];
+    data[i] = a * r + b * s + c * t + x;
+    data[i + 1] = d * r + e * s + f * t + y;
+    data[i + 2] = g * r + h * s + k * t + z;
+  }
+  ctx.putImageData(pixels, 0, 0);
+}
+
+let tinted = { tone: null, images: {} };
+
+/** La imagen con los colores en uso. Con los originales se usa tal cual. */
+async function image(name) {
+  const original = await load(name);
+  if (tone === 'verde') return original;
+  if (tinted.tone !== tone) {
+    Object.values(tinted.images).forEach((c) => { c.width = c.height = 0; });
+    tinted = { tone, images: {} };
+  }
+  if (tinted.images[name]) return tinted.images[name];
+  const [canvas, ctx] = canvasOf(original.naturalWidth, original.naturalHeight);
+  ctx.drawImage(original, 0, 0);
+  if (name === 'logo.png') {
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = INK;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  } else {
+    recolor(canvas, PALETTES.verde, PALETTES[tone]);
+  }
+  tinted.images[name] = canvas;
+  return canvas;
+}
+
 const images = {};
-function image(name) {
+function load(name) {
   images[name] ??= new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -415,6 +495,17 @@ const DRAW = { menu: drawMenu, carta: drawCarta, fuera: drawFuera };
 
 /* ---------- Salida ---------- */
 
+// De uno en uno: dos dibujos a la vez con paletas distintas mezclarían los colores
+let last = Promise.resolve();
+function inTurn(doc, draw) {
+  const mine = last.then(() => {
+    useColors(state.settings.colors?.[doc]);
+    return draw();
+  });
+  last = mine.catch(() => {});
+  return mine;
+}
+
 const loadFonts = () => Promise.all(Object.values(FONTS).map((f) => document.fonts.load(f(20), 'Añ1€')));
 
 function canvasOf(width, height) {
@@ -435,7 +526,7 @@ async function jpeg(canvas) {
  * Devuelve el documento ('menu' | 'carta' | 'fuera') en dos JPEG: `page`, la hoja A5
  * para verla en pantalla, y `sheet`, el A4 apaisado con dos copias.
  */
-export async function renderDocument(doc) {
+export const renderDocument = (doc) => inTurn(doc, async () => {
   await loadFonts();
   const [page, ctx] = canvasOf(W, H);
   await DRAW[doc](ctx);
@@ -452,7 +543,7 @@ export async function renderDocument(doc) {
   sctx.lineTo(W, H);
   sctx.stroke();
   return { page: await jpeg(page), sheet: await jpeg(sheet) };
-}
+});
 
 /* ---------- Historia de Instagram ---------- */
 
@@ -504,7 +595,7 @@ function today() {
  * papel. Deja unos 200 px libres arriba y abajo, donde Instagram pone sus
  * botones. Se dibuja en las medidas de la hoja (`W` de ancho).
  */
-export async function toStory(doc) {
+export const toStory = (doc) => inTurn(doc, async () => {
   const [back] = await Promise.all([image('menu-fondo.jpg'), loadFonts()]);
   const [canvas, ctx] = canvasOf(SW, SH);
   ctx.imageSmoothingQuality = 'high';
@@ -538,7 +629,7 @@ export async function toStory(doc) {
     ornament(ctx, 2760);
   }
   return jpeg(canvas);
-}
+});
 
 /* ---------- PDF ---------- */
 

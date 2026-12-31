@@ -1,9 +1,9 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber,
-} from './store.js?v=7';
-import { renderDocument, toPdf, toStory } from './document.js?v=7';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=7';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=7';
+} from './store.js?v=8';
+import { renderDocument, toPdf, toStory, PALETTES } from './document.js?v=8';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=8';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=8';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -27,6 +27,7 @@ const ICONS = {
   move: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   sort: 'M5 9h14M5 15h14',
+  colors: 'M12 3a9 9 0 100 18c1.6 0 2.1-1.1 1.6-2.3-.6-1.4.3-2.7 1.9-2.7H18a3 3 0 003-3c0-5.6-4-10-9-10M7.5 12v.1M9.5 7.8v.1M14.5 7.8v.1',
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5v.1',
   share: 'M12 15V4M8 7l4-4 4 4M7 11H5v9h14v-9h-2',
 };
@@ -265,7 +266,50 @@ function openOptions(doc, hasDishes) {
   sheet.open(
     h('h2', {}, DOCS[doc].title),
     ...items,
+    sheetItem('colors', 'Cambiar colores', () => openColors(doc), !hasDishes),
     sheetItem('down', 'Descargar e imprimir PDF', () => openPdf(doc), !hasDishes),
+  );
+}
+
+function openColors(doc) {
+  const { settings } = state;
+  settings.colors ??= {};
+  const chosen = () => (PALETTES[settings.colors[doc]] ? settings.colors[doc] : 'verde');
+  // La hoja se vuelve a dibujar detrás, con el panel abierto, para ir comparando
+  const apply = (docs, id) => {
+    docs.forEach((d) => { settings.colors[d] = id; });
+    persist();
+    options.forEach((o) => o.setAttribute('aria-pressed', o.dataset.id === chosen()));
+    renderId += 1;
+    viewDocument(doc);
+  };
+  const options = Object.entries(PALETTES).map(([id, p]) => {
+    const swatch = h('span', { className: 'swatch' }, h('i'), h('i'), h('i'));
+    swatch.style.background = p.paper;
+    [p.main, p.accent, p.ink].forEach((color, i) => { swatch.children[i].style.background = color; });
+    const option = h('button', {
+      type: 'button',
+      className: 'palette',
+      'aria-pressed': String(id === chosen()),
+      onclick: () => { if (id !== chosen()) apply([doc], id); },
+    }, swatch, p.name);
+    option.dataset.id = id;
+    return option;
+  });
+  sheet.open(
+    h('h2', {}, 'Cambiar colores'),
+    h('div', { className: 'palettes' }, options),
+    h('div', { className: 'stack' },
+      h('button', { type: 'button', className: 'btn main', onclick: () => sheet.close() }, 'Listo'),
+      h('button', {
+        type: 'button',
+        className: 'btn',
+        onclick: () => {
+          apply(Object.keys(DOCS), chosen());
+          sheet.close();
+          toast(`${PALETTES[chosen()].name} en los tres documentos`);
+        },
+      }, 'Usar en los tres documentos')),
   );
 }
 
@@ -815,6 +859,11 @@ const HELP = [
     'Pulsa «Añadir plato nuevo» o «Añadir ración nueva», escribe el nombre y el precio y pulsa «Añadir». En las raciones hay dos precios: entera y media.',
     'Marca los que tengas hoy y vuelve con la flecha.',
   ], 'Para cambiar el precio de un plato, pulsa su lápiz. Si lo dejas vacío, sale sin precio. Las raciones van en su propio apartado de la hoja, «Por raciones o medias raciones».'],
+  ['Cambiar los colores', [
+    'Entra en el menú, en la carta o en «Fuera de carta», pulsa las tres rayas y elige «Cambiar colores».',
+    'Toca un color: la hoja cambia al momento, detrás del panel.',
+    'Pulsa «Listo», o «Usar en los tres documentos» para que todos queden iguales.',
+  ], '«Verde» es el diseño original. «Noche» tiene el fondo oscuro: queda muy bien en Instagram, pero al imprimir gasta mucha tinta.'],
   ['Descargar o imprimir', [
     'Entra en el menú, en la carta o en «Fuera de carta» y pulsa «Imprimir», abajo.',
     'Si prefieres guardar el PDF o enviarlo, pulsa las tres rayas y elige «Descargar e imprimir PDF».',

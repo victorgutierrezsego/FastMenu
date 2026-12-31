@@ -29,7 +29,7 @@ const read = (key) => {
 function load() {
   const base = {
     lists: { primeros: [], segundos: [], postres: [], tartas: [], fuera: [], raciones: [] },
-    settings: { price: '13', note: 'Pan y una bebida incluidos en el precio' },
+    settings: { price: '13', note: 'Pan y una bebida incluidos en el precio', colors: {} },
   };
   const saved = read(KEY);
   if (saved) {
