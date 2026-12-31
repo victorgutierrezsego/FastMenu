@@ -6,8 +6,8 @@
 // usar nada suyo fuera de una función.
 import {
   W, INK, GREEN, GOLD, CREAM, FONTS, rgb, put, wrap, fit, spaced, label, ornament, drawLogo, fueraBody, cakeName, today,
-} from './document.js?v=10';
-import { state, active, priceNumber } from './store.js?v=10';
+} from './document.js?v=11';
+import { state, active, priceNumber } from './store.js?v=11';
 
 /** Mezcla dos colores; con `t` = 0 queda el primero y con 1, el segundo. */
 function mix(a, b, t) {
@@ -42,15 +42,18 @@ function sectionsOf(doc) {
   return all.filter((x) => x.names.length || x.cakes?.length);
 }
 
-/** «Tartas: Queso · Zanahoria», sin partir ningún nombre entre dos líneas. */
-function cakeLines(ctx, cakes, max) {
-  const lines = [`Tartas: ${cakes[0]}`];
-  for (const cake of cakes.slice(1)) {
-    const longer = `${lines.at(-1)} · ${cake}`;
-    if (ctx.measureText(longer).width > max) lines.push(cake);
-    else lines[lines.length - 1] = longer;
-  }
-  return lines;
+/** «Tartas» entre dos líneas finas, dentro de los postres; con `side`, a la izquierda. */
+function cakeHead(ctx, left, right, y, p, side) {
+  const middle = (left + right) / 2;
+  const font = FONTS.title(60 * p);
+  ctx.font = font;
+  const w = ctx.measureText('Tartas').width;
+  const from = side ? left : middle - w / 2;
+  put(ctx, 'Tartas', from, y + 20 * p, font, GREEN);
+  const color = mix(CREAM, GOLD, 0.7);
+  const reach = Math.min(w / 2 + 290 * p, (right - left) / 2);
+  line(ctx, from + w + 30 * p, side ? right : middle + reach, y, 3, color);
+  if (!side) line(ctx, middle - reach, from - 30 * p, y, 3, color);
 }
 
 /**
@@ -88,31 +91,31 @@ function build(ctx, sections, { left, right }, style, s, cols, gap = 0, lead = 0
       y += style.headSpace * p + 14 * s;
     }
 
-    const n = names.length > 1 && (cols === 2 || (pairs && !style.side)) ? 2 : 1;
-    const max = n === 2 ? (width - 50) / 2 : width;
-    const each = Math.ceil(names.length / n);
-    ctx.font = style.font(size);
-    const items = names.map((name) => wrap(ctx, name, max));
-    const top = y;
-    for (let col = 0; col < n; col += 1) {
-      let at = top;
-      for (const lines of items.slice(col * each, (col + 1) * each)) {
-        for (const text of lines) {
-          write(text, at + pitch * 0.72, x + col * (max + 50), max, style.font(size), INK);
-          at += pitch;
+    const list = (texts, n) => {
+      const max = n === 2 ? (width - 50) / 2 : width;
+      const each = Math.ceil(texts.length / n);
+      ctx.font = style.font(size);
+      const items = texts.map((text) => wrap(ctx, text, max));
+      const top = y;
+      for (let col = 0; col < n; col += 1) {
+        let at = top;
+        for (const lines of items.slice(col * each, (col + 1) * each)) {
+          for (const text of lines) {
+            write(text, at + pitch * 0.72, x + col * (max + 50), max, style.font(size), INK);
+            at += pitch;
+          }
+          at += lead;
         }
-        at += lead;
+        y = Math.max(y, at);
       }
-      y = Math.max(y, at);
-    }
-    rows += each;
+      rows += each;
+    };
+    list(names, names.length > 1 && (cols === 2 || (pairs && !style.side)) ? 2 : 1);
     if (cakes?.length) {
-      const font = FONTS.italic(60 * s);
-      ctx.font = font;
-      for (const text of cakeLines(ctx, cakes, width)) {
-        write(text, y + pitch * 0.72, x, width, font, style.side ? mix(INK, CREAM, 0.3) : GOLD);
-        y += 80 * s;
-      }
+      const middle = y + 54 * p;
+      ops.push((dy) => cakeHead(ctx, x, right, middle + dy, p, style.side));
+      y += 98 * p;
+      list(cakes, cakes.length > (style.side && cols === 1 ? 2 : 1) ? 2 : 1);
     }
     y = Math.max(y, start + (style.side ? side.length * 74 * p : 0));
   });
@@ -557,17 +560,16 @@ function newsColumns(ctx, doc, { left, right, top, bottom, max }) {
       title(lower, last.title, W / 2, 0);
       y = 112 * p;
       const half = (right - left) / 2;
-      const each = Math.ceil(names.length / 2);
-      if (names.length === 1) y = list(lower, names, W / 2, half * 2, y, 0);
-      else if (names.length) y = Math.max(...[names.slice(0, each), names.slice(each)].map((part, i) => list(lower, part, left + half * (i + 0.5), half - 70, 112 * p, 6 * s)));
+      const pair = (texts, from) => {
+        if (texts.length < 2) return list(lower, texts, W / 2, half * 2, from, 0);
+        const each = Math.ceil(texts.length / 2);
+        return Math.max(...[texts.slice(0, each), texts.slice(each)].map((part, i) => list(lower, part, left + half * (i + 0.5), half - 70, from, 6 * s)));
+      };
+      y = pair(names, y);
       if (cakes.length) {
-        const italic = FONTS.italic(60 * s);
-        ctx.font = italic;
-        for (const text of cakeLines(ctx, cakes, right - left)) {
-          const at = y + pitch * 0.75;
-          lower.push((dy) => put(ctx, text, W / 2, at + dy, italic, GOLD, 'center', right - left));
-          y += pitch;
-        }
+        const middle = y + 54 * p;
+        lower.push((dy) => cakeHead(ctx, left, right, middle + dy, p));
+        y = pair(cakes, y + 98 * p);
       }
     }
     const between = heads.length && last ? 110 * p : 0;

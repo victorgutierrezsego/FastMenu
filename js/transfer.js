@@ -8,7 +8,7 @@
 //   ✓ Plato con precio — 14,50
 //   RACIONES
 //   ✓ Ración entera y media — 12 / 7
-import { LISTS, state, sameName, priceNumber } from './store.js?v=10';
+import { LISTS, state, sameName, priceNumber } from './store.js?v=11';
 
 const ON = '✓';
 const OFF = '○';

@@ -1,12 +1,12 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber,
-} from './store.js?v=10';
+} from './store.js?v=11';
 import {
   renderDocument, toPdf, toStory, PALETTES, colorsOf, lookOf,
-} from './document.js?v=10';
-import { DESIGNS } from './designs.js?v=10';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=10';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=10';
+} from './document.js?v=11';
+import { DESIGNS } from './designs.js?v=11';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=11';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=11';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
