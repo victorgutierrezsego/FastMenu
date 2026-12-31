@@ -1,12 +1,12 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber, textsOf,
-} from './store.js?v=13';
+} from './store.js?v=14';
 import {
   renderDocument, toPdf, toStory, PALETTES, colorsOf, lookOf,
-} from './document.js?v=13';
-import { DESIGNS } from './designs.js?v=13';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=13';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=13';
+} from './document.js?v=14';
+import { DESIGNS } from './designs.js?v=14';
+import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=14';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=14';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -158,11 +158,11 @@ function viewHome() {
     h('header', { className: 'home-logo' }, h('img', { src: 'img/logo.png', alt: 'El Portillo, bar-restaurante' })),
     h('main', { className: 'home-actions' },
       entry('menu', menuText('menu')),
-      entry('especial', DOCS.especial.lists.some((l) => active(l).length) ? `${textsOf('especial').title}: ${special}` : special),
       entry('carta', sweets.some((l) => active(l).length)
         ? sweets.map((l) => plural(active(l).length, LISTS[l].one)).join(', ')
         : 'Sin postres todavía'),
       entry('fuera', extras.map((l) => plural(active(l).length, LISTS[l].one)).join(', ') || 'Sin platos todavía'),
+      entry('especial', DOCS.especial.lists.some((l) => active(l).length) ? `${textsOf('especial').title}: ${special}` : special),
       h('div', { className: 'card' },
         homeRow('help', 'Instrucciones', '#/ayuda'),
         homeRow('move', 'Copiar platos a otro móvil', '#/copiar'))),
