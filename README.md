@@ -6,7 +6,7 @@ App para preparar el menú del día, menús personalizados, la carta de postres 
 
 https://victorgutierrezsego.github.io/FastMenu/
 
-Para publicar un cambio, sube el número de versión (`fastmenu-v15` en `sw.js` y todos los `?v=15` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
+Para publicar un cambio, sube el número de versión (`fastmenu-v16` en `sw.js` y todos los `?v=16` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
 
 Son públicos el código, el logo y los diseños. La app empieza sin platos; los que añadas se guardan solo en tu móvil.
 
@@ -19,7 +19,7 @@ Instálala antes de meter los platos. En iPhone, la app instalada no comparte da
 
 ## Uso
 
-- **Editar**, el botón verde con un lápiz, abre los apartados de cada documento: platos, precio y, en el menú personalizado, título y texto.
+- **Editar**, el botón verde con un lápiz, lleva directamente a la edición: las pestañas cambian de apartado y, encima de los platos, está el precio (o el título, precio y texto del menú personalizado).
 - **☰** abre las demás opciones: diseño, colores, impresión mixta y descargar.
 - Los platos marcados salen en el menú. Los desmarcados se conservan para otro día.
 - La papelera elimina el plato de la lista; puedes deshacerlo durante unos segundos.

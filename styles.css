@@ -149,6 +149,8 @@ button.icon-btn.pressed { transform: scale(.86); background: rgb(120 95 45 / .13
 .tabs:has([aria-current].pressed) .thumb { scale: .96; }
 .tabs .thumb { transition: scale .35s var(--spring); }
 .tabs button[aria-current] { color: var(--accent); }
+.texts { margin-bottom: 18px; }
+.texts .value { color: var(--muted); font-weight: 400; white-space: nowrap; }
 .edit-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding-inline: 4px; }
 .edit-head h1 { font: 700 28px/1.2 var(--serif); }
 .hint { margin-bottom: 12px; color: var(--muted); font-size: 15px; }
