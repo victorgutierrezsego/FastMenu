@@ -1,8 +1,8 @@
 // Dibuja el menú y la carta en A5 a 300 ppp sobre los fondos del restaurante,
 // y monta la hoja A4 apaisada con dos copias. Las posiciones y tamaños están
 // medidos sobre los diseños originales.
-import { state, active, priceNumber, textsOf } from './store.js?v=14';
-import { DESIGNS } from './designs.js?v=14';
+import { state, active, priceNumber, textsOf } from './store.js?v=15';
+import { DESIGNS } from './designs.js?v=15';
 
 export const W = 1754;
 const H = 2480;
@@ -678,10 +678,15 @@ export const renderDocument = (doc) => inTurn(doc, async (design) => {
     return { page: image, sheet: image };
   }
 
+  const sheet = pairOf(page, page);
+  return { page: await jpeg(page), sheet: await jpeg(sheet) };
+});
+
+/** Un A4 apaisado con dos hojas A5 y la guía para cortarlo por la mitad. */
+function pairOf(left, right) {
   const [sheet, sctx] = canvasOf(W * 2, H);
-  sctx.drawImage(page, 0, 0);
-  sctx.drawImage(page, W, 0);
-  // Guía de corte
+  sctx.drawImage(left, 0, 0, W, H);
+  sctx.drawImage(right, W, 0, W, H);
   sctx.strokeStyle = '#c4bcab';
   sctx.lineWidth = 3;
   sctx.setLineDash([18, 14]);
@@ -689,8 +694,24 @@ export const renderDocument = (doc) => inTurn(doc, async (design) => {
   sctx.moveTo(W, 0);
   sctx.lineTo(W, H);
   sctx.stroke();
-  return { page: await jpeg(page), sheet: await jpeg(sheet) };
-});
+  return sheet;
+}
+
+/** Impresión mixta: une en un folio las hojas, ya dibujadas, de dos documentos. */
+export async function joinPages(...pages) {
+  const urls = pages.map((page) => URL.createObjectURL(page));
+  try {
+    const images = await Promise.all(urls.map(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img;
+    }));
+    return await jpeg(pairOf(...images));
+  } finally {
+    urls.forEach((url) => URL.revokeObjectURL(url));
+  }
+}
 
 /* ---------- Historia de Instagram ---------- */
 

@@ -1,12 +1,12 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber, textsOf,
-} from './store.js?v=14';
+} from './store.js?v=15';
 import {
-  renderDocument, toPdf, toStory, PALETTES, colorsOf, lookOf,
-} from './document.js?v=14';
-import { DESIGNS } from './designs.js?v=14';
-import { run, fold, unfold, changeScreen, settled, bottomSheet } from './motion.js?v=14';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=14';
+  renderDocument, joinPages, toPdf, toStory, PALETTES, colorsOf, lookOf,
+} from './document.js?v=15';
+import { DESIGNS } from './designs.js?v=15';
+import { run, fold, unfold, changeScreen, settled, bottomSheet, feelTouch, feelScroll } from './motion.js?v=15';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=15';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -25,6 +25,7 @@ const ICONS = {
   add: 'M12 3a9 9 0 100 18 9 9 0 000-18M12 8v8M8 12h8',
   euro: 'M18 6a7 7 0 100 12M4 10h9M4 14h9',
   down: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  mixed: 'M3 5h18v14H3zM12 5v14M6 9h3M6 12h3M15 9h3M15 12h3M15 15h3',
   print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z',
   help: 'M12 3a9 9 0 100 18 9 9 0 000-18M9.6 9.6a2.5 2.5 0 114 2c-1 .7-1.6 1.1-1.6 2.1M12 16.8v.1',
   move: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
@@ -44,6 +45,7 @@ function icon(name) {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
+  svg.dataset.icon = name;
   const path = document.createElementNS(NS, 'path');
   path.setAttribute('d', ICONS[name]);
   svg.append(path);
@@ -175,7 +177,8 @@ const FILE_NAME = { menu: 'menu-del-dia', especial: 'menu-personalizado', carta:
 
 // Último resultado de cada documento: si nada ha cambiado, se muestra al momento.
 const made = {};
-const current = { pdf: null, photo: null };
+const current = { pdf: null, photo: null, sheetUrl: null };
+const keyNow = () => JSON.stringify([state.lists, state.settings, isoDay()]);
 const paper = (...content) => h('div', { className: 'paper' }, ...content);
 
 function viewDocument(doc) {
@@ -195,9 +198,13 @@ function viewDocument(doc) {
     h('header', { className: 'bar' },
       iconBtn('menu', 'Opciones', () => openOptions(doc, hasDishes)),
       h('h1', {}, title),
+      h('button', { type: 'button', className: 'icon-btn bar-edit', 'aria-label': 'Editar platos', onclick: () => openEdit(doc) }, icon('edit')),
       iconBtn('home', 'Inicio', () => back('#/'))),
     area,
   );
+  const looks = h('div', { className: 'looks' },
+    h('button', { type: 'button', className: 'btn main edit-btn', onclick: () => openEdit(doc) }, icon('edit'), 'Editar'));
+  area.before(looks);
 
   if (!hasDishes) {
     const saved = lists.some((l) => state.lists[l].length);
@@ -215,27 +222,26 @@ function viewDocument(doc) {
   const look = lookOf(doc);
   const lookBtn = (kind, label, value) => h('button', { type: 'button', className: 'look', onclick: () => openLook(doc, kind) },
     icon(kind === 'design' ? 'design' : 'colors'), h('span', {}, h('small', {}, label), value));
-  area.before(h('div', { className: 'looks' },
+  looks.append(
     lookBtn('design', 'Diseño', DESIGNS[look.design].name),
-    lookBtn('palette', 'Colores', PALETTES[look.palette].name),
-    doc === 'especial' && h('button', { type: 'button', className: 'look wide', onclick: () => go('#/precio/especial') },
-      icon('text'), h('span', {}, h('small', {}, 'Título, precio y texto'), textsOf(doc).title))));
+    lookBtn('palette', 'Colores', PALETTES[look.palette].name));
 
   // El menú personalizado es una hoja A4 entera: solo se descarga, en PDF o en foto
   app.append(h('div', { className: 'dock' }, h('div', { className: 'row' }, doc === 'especial' ? [
     h('button', { type: 'button', className: 'btn', onclick: () => saveFile('photo') }, icon('photo'), 'Foto JPG'),
     h('button', { type: 'button', className: 'btn main', onclick: () => saveFile('pdf') }, icon('down'), 'PDF A4'),
   ] : [
-    h('button', { type: 'button', className: 'btn', onclick: () => printDocument(doc) }, icon('print'), 'Imprimir'),
+    h('button', { type: 'button', className: 'btn', onclick: () => openPrint(doc) }, icon('print'), 'Imprimir'),
     h('button', { type: 'button', className: 'btn main', onclick: () => openStory(doc) }, icon('photo'), 'Instagram'),
   ])));
 
   const id = renderId;
-  const key = JSON.stringify([state.lists, state.settings, isoDay()]);
+  const key = keyNow();
   // Se reutiliza la misma imagen: crear otra la dejaría en blanco un instante
   const show = ({ img, pdf, photo, sheetUrl }) => {
     current.pdf = pdf;
     current.photo = photo;
+    current.sheetUrl = sheetUrl;
     if (printImg.src !== sheetUrl) printImg.src = sheetUrl;
     return img;
   };
@@ -289,20 +295,29 @@ function viewDocument(doc) {
 const sheetItem = (name, text, onclick, disabled) =>
   h('button', { type: 'button', className: 'sheet-item', onclick, disabled }, icon(name), text);
 
+/** Qué se puede editar en un documento. */
+function openEdit(doc) {
+  sheet.open(
+    h('h2', {}, 'Editar'),
+    ...DOCS[doc].lists.map((l) => sheetItem('edit', LISTS[l].short ?? LISTS[l].title, () => go(`#/editar/${doc}/${l}`))),
+    ...(doc === 'menu' ? [sheetItem('euro', 'Precio', () => go('#/precio'))] : []),
+    ...(doc === 'especial' ? [sheetItem('text', 'Título, precio y texto', () => go('#/precio/especial'))] : []),
+  );
+}
+
 function openOptions(doc, hasDishes) {
-  const items = DOCS[doc].lists.map((l) =>
-    sheetItem('edit', `Editar ${(LISTS[l].short ?? LISTS[l].title).toLowerCase()}`, () => go(`#/editar/${doc}/${l}`)));
-  if (doc === 'menu') items.push(sheetItem('euro', 'Editar precio', () => go('#/precio')));
-  if (doc === 'especial') items.push(sheetItem('text', 'Editar título, precio y texto', () => go('#/precio/especial')));
   sheet.open(
     h('h2', {}, DOCS[doc].title),
-    ...items,
+    sheetItem('edit', 'Editar', () => openEdit(doc)),
     sheetItem('design', 'Cambiar diseño', () => openLook(doc, 'design')),
     sheetItem('colors', 'Cambiar colores', () => openLook(doc, 'palette')),
     ...(doc === 'especial' ? [
       sheetItem('down', 'Descargar PDF A4', () => saveFile('pdf'), !hasDishes),
       sheetItem('photo', 'Descargar foto JPG', () => saveFile('photo'), !hasDishes),
-    ] : [sheetItem('down', 'Descargar e imprimir PDF', () => openPdf(doc), !hasDishes)]),
+    ] : [
+      sheetItem('mixed', 'Impresión mixta', () => openPrint(doc, true), !hasDishes),
+      sheetItem('down', 'Descargar e imprimir PDF', () => openPdf(doc), !hasDishes),
+    ]),
   );
 }
 
@@ -473,16 +488,87 @@ function saveFile(kind) {
   }
 }
 
-async function printDocument(doc) {
-  const file = ready();
-  if (!file) return;
+const hasActive = (doc) => DOCS[doc].lists.some((l) => active(l).length);
+
+/** Imprime un PDF ya preparado; `url` es su misma hoja en imagen. */
+async function printSheet(file, url, title) {
   // En la app instalada, iOS ignora window.print(): se imprime desde su menú de compartir
   if (isApple && canShareFile(file)) {
-    sharePdf(doc, file);
+    share({ files: [file], title });
     return;
   }
   await sheet.close();
+  if (printImg.src !== url) {
+    printImg.src = url;
+    await printImg.decode().catch(() => {});
+  }
   window.print();
+}
+
+function printDocument(doc) {
+  const file = ready();
+  if (file) printSheet(file, current.sheetUrl, DOCS[doc].title);
+}
+
+/**
+ * Elige entre dos copias iguales y la impresión mixta. Si no hay con qué combinarlo,
+ * imprime directamente, salvo que se haya pedido la mixta con `asked`.
+ */
+function openPrint(doc, asked = false) {
+  const others = Object.keys(DOCS).filter((d) => d !== doc && d !== 'especial');
+  const filled = others.filter(hasActive);
+  if (!asked && !filled.length) {
+    printDocument(doc);
+    return;
+  }
+  sheet.open(
+    h('h2', {}, asked ? 'Impresión mixta' : 'Imprimir'),
+    h('p', { className: 'hint' }, 'Un folio A4 apaisado con dos hojas A5, para cortar por la mitad.'),
+    h('div', { className: 'stack' },
+      !asked && h('button', { type: 'button', className: 'btn main', onclick: () => printDocument(doc) }, icon('copy'), 'Dos copias iguales'),
+      !asked && h('h3', { className: 'between' }, 'Impresión mixta'),
+      others.map((other) => h('button', {
+        type: 'button',
+        className: 'btn',
+        disabled: !filled.includes(other),
+        onclick: (e) => openMixed(doc, other, e.currentTarget),
+      }, icon('mixed'), `Con ${{ menu: 'el menú del día', carta: 'la carta de postres', fuera: '«Fuera de carta»' }[other]}`)),
+      filled.length < others.length && h('p', { className: 'hint' }, 'Para combinar un documento, primero tiene que tener platos marcados.')),
+  );
+}
+
+let mixedUrl;
+/** Prepara el folio con un documento en cada mitad y lo enseña antes de imprimir. */
+async function openMixed(doc, other, button) {
+  const id = renderId;
+  button.disabled = true;
+  button.lastChild.textContent = 'Preparando…';
+  const title = `${DOCS[doc].title} y ${DOCS[other].title}`;
+  let file;
+  let image;
+  try {
+    const pages = [];
+    for (const d of [doc, other]) pages.push(made[d]?.key === keyNow() ? made[d].photo : (await renderDocument(d)).page);
+    image = await joinPages(...pages);
+    file = new File([await toPdf(image)], `${FILE_NAME[doc]}-y-${FILE_NAME[other]}-${isoDay()}.pdf`, { type: 'application/pdf' });
+  } catch {
+    sheet.close();
+    toast('No se ha podido preparar la hoja. Vuelve a intentarlo.');
+    return;
+  }
+  // Si entretanto se ha cerrado el panel o cambiado de pantalla, no se abre nada
+  if (id !== renderId || !button.isConnected || !button.offsetParent) return;
+  if (mixedUrl) URL.revokeObjectURL(mixedUrl);
+  mixedUrl = URL.createObjectURL(image);
+  const url = mixedUrl;
+  sheet.open(
+    h('h2', {}, 'Impresión mixta'),
+    h('img', { className: 'folio', src: url, alt: `Folio con ${title}`, width: 3508, height: 2480 }),
+    h('div', { className: 'stack' },
+      h('button', { type: 'button', className: 'btn main', onclick: () => printSheet(file, url, title) }, icon('print'), 'Imprimir'),
+      isApple && canShareFile(file) && h('p', { className: 'hint' }, 'Se abre el menú de compartir. Desliza hacia abajo y elige «Imprimir».'),
+      h('button', { type: 'button', className: 'btn', onclick: () => download(file) }, icon('down'), 'Descargar PDF')),
+  );
 }
 
 function openPdf(doc) {
@@ -531,7 +617,7 @@ async function openStory(doc) {
 
 const editBar = (parent) => h('header', { className: 'bar' },
   iconBtn('back', 'Volver', () => back(parent)),
-  h('div', { className: 'bar-logo' }, h('img', { src: 'img/logo.png', alt: 'El Portillo' })),
+  h('div', { className: 'bar-logo' }, h('img', { src: 'img/logo.png', alt: 'El Portillo' }), h('span', { className: 'bar-title', 'aria-hidden': 'true' })),
   h('span', { className: 'icon-btn' }));
 
 const field = (label, props) => h('label', { className: 'field' }, label, h('input', { autocomplete: 'off', ...props }));
@@ -986,19 +1072,19 @@ function confirmCopy(data) {
 const HELP = [
   ['Preparar el menú de hoy', [
     'En la pantalla principal, entra en «Menú del día».',
-    'Pulsa el botón de las tres rayas, arriba a la izquierda, y elige «Editar primeros».',
+    'Pulsa «Editar», el botón verde con un lápiz, y elige «Primeros».',
     'Marca los platos que sirves hoy y desmarca los demás. «Desmarcar todo» te deja empezar de cero.',
     'Pasa a «Segundos», «Postres» y «Tartas» con las pestañas de arriba y haz lo mismo.',
     'Pulsa la flecha de arriba a la izquierda para ver cómo ha quedado.',
   ], 'Todo se guarda solo. Lo que desmarcas no se borra: queda en la lista para otro día.'],
   ['Añadir un plato nuevo', [
-    'Entra en el apartado del plato, por ejemplo «Editar segundos».',
+    'Entra en el menú, pulsa «Editar» y elige el apartado del plato, por ejemplo «Segundos».',
     'Baja hasta el final de la lista y pulsa «Añadir segundo nuevo».',
     'Escribe el nombre y pulsa «Añadir». Puedes añadir varios seguidos.',
     'Pulsa «Cerrar» cuando termines.',
   ], 'El plato nuevo queda marcado y sale ya en el menú.'],
   ['Buscar un plato', [
-    'Entra en el apartado, por ejemplo «Editar segundos».',
+    'Pulsa «Editar» y elige el apartado, por ejemplo «Segundos».',
     'Escribe una parte del nombre en «Buscar segundo», encima de la lista. No hacen falta tildes ni mayúsculas.',
     'Marca, cambia o elimina el plato desde ahí mismo.',
     'Pulsa la equis para volver a ver toda la lista.',
@@ -1012,31 +1098,31 @@ const HELP = [
     'Si te equivocas, pulsa «Deshacer» en el aviso de abajo. Desaparece a los pocos segundos.',
   ], 'Si solo quieres quitarlo hoy, desmárcalo en vez de eliminarlo.'],
   ['Ordenar los platos', [
-    'Entra en el apartado, por ejemplo «Editar primeros», y pulsa «Ordenar».',
+    'Pulsa «Editar», elige el apartado, por ejemplo «Primeros», y pulsa «Ordenar».',
     'Mantén el dedo en las dos rayas que hay junto al plato y arrástralo arriba o abajo.',
     'Pulsa «Listo» cuando termines.',
   ], 'Los platos salen en ese mismo orden en el papel y en Instagram. Cuando hay dos columnas, se llena primero la de la izquierda.'],
   ['Cambiar el precio', [
-    'En «Menú del día», pulsa las tres rayas y elige «Editar precio».',
+    'En «Menú del día», pulsa «Editar» y elige «Precio».',
     'Escribe el precio, por ejemplo 13 o 13,50.',
     'Si quieres, cambia también el texto que sale debajo.',
     'Pulsa «Guardar».',
   ], 'Aquí sí hay que pulsar «Guardar»: si vuelves atrás sin hacerlo, el precio no cambia.'],
   ['Preparar un menú personalizado', [
     'En la pantalla principal, entra en «Menú personalizado». Sirve para Navidad, grupos, celebraciones o un menú de fin de semana.',
-    'Pulsa «Título, precio y texto», escribe el título y el precio, y aclara qué incluye, por ejemplo «Pan, bebida y postre o café incluidos». Después pulsa «Guardar».',
-    'Pulsa las tres rayas, elige «Editar primeros» o «Editar segundos» y añade los platos.',
+    'Pulsa «Editar», elige «Título, precio y texto», escribe el título y el precio, y aclara qué incluye, por ejemplo «Pan, bebida y postre o café incluidos». Después pulsa «Guardar».',
+    'Pulsa «Editar» otra vez, elige «Primeros» o «Segundos» y añade los platos.',
     'Vuelve con la flecha para ver cómo ha quedado.',
     'Pulsa «PDF A4» o «Foto JPG», abajo, para descargarlo.',
   ], 'En iPhone se abre el menú de compartir: elige «Guardar en Archivos» para el PDF o «Guardar imagen» para la foto. El PDF es un folio A4 vertical entero, sin cortar. Tiene sus propios platos: lo que añades o marcas aquí no cambia el menú del día. Usa los mismos diseños y colores, y puedes elegir otros distintos para él. Si dejas vacío el precio o el texto, no salen.'],
   ['Preparar la carta de postres', [
     'En la pantalla principal, entra en «Carta de postres».',
-    'Pulsa las tres rayas y elige «Editar postres» o «Editar tartas».',
+    'Pulsa «Editar» y elige «Postres» o «Tartas».',
     'Marca lo que tengas y vuelve con la flecha.',
   ], 'Los postres y las tartas son los mismos en la carta y en el menú del día: si cambias uno, cambia en los dos. Escribe las tartas con el nombre completo, como «Tarta de queso»; en el menú saldrá solo «Queso».'],
   ['Preparar los platos fuera de carta', [
     'En la pantalla principal, entra en «Fuera de carta».',
-    'Pulsa las tres rayas y elige «Editar platos» o «Editar raciones».',
+    'Pulsa «Editar» y elige «Platos» o «Raciones».',
     'Pulsa «Añadir plato nuevo» o «Añadir ración nueva», escribe el nombre y el precio y pulsa «Añadir». En las raciones hay dos precios: entera y media.',
     'Marca los que tengas hoy y vuelve con la flecha.',
   ], 'Para cambiar el precio de un plato, pulsa su lápiz. Si lo dejas vacío, sale sin precio. Las raciones van en su propio apartado de la hoja, «Por raciones o medias raciones».'],
@@ -1052,10 +1138,17 @@ const HELP = [
   ], '«Verde» es el color original. «Noche» tiene el fondo oscuro: queda muy bien en Instagram, pero al imprimir gasta mucha tinta. En los diseños que ahorran tinta, el fondo es siempre blanco.'],
   ['Descargar o imprimir', [
     'Entra en el menú del día, en la carta o en «Fuera de carta» y pulsa «Imprimir», abajo.',
+    'Elige «Dos copias iguales». Si no hay platos en los otros documentos, este paso no aparece.',
     'Si prefieres guardar el PDF o enviarlo, pulsa las tres rayas y elige «Descargar e imprimir PDF».',
     'Imprime en A4, en horizontal y al 100 %.',
     'Corta el folio por la línea de puntos: salen dos copias iguales en A5.',
   ], 'En iPhone y iPad, «Imprimir» abre el menú de compartir: desliza hacia abajo y elige «Imprimir». La impresora tiene que ser compatible con AirPrint y estar en la misma wifi.'],
+  ['Impresión mixta: dos documentos en un folio', [
+    'Entra en uno de los documentos, por ejemplo en «Menú del día», y pulsa «Imprimir», abajo.',
+    'En «Impresión mixta», elige con qué combinarlo, por ejemplo «Fuera de carta».',
+    'Comprueba la hoja y pulsa «Imprimir» o «Descargar PDF».',
+    'Imprime en A4, en horizontal y al 100 %, y corta por la línea de puntos.',
+  ], 'Cada documento sale con su diseño y sus colores. Se pueden combinar el menú del día, la carta de postres y «Fuera de carta», siempre que tengan platos marcados. El menú personalizado no, porque ocupa un folio entero.'],
   ['Publicar en Instagram', [
     'Entra en el menú del día, en la carta o en «Fuera de carta» y pulsa «Instagram», abajo.',
     'Pulsa «Compartir imagen» y elige Instagram en el menú que se abre.',
@@ -1103,6 +1196,8 @@ document.addEventListener('touchstart', (e) => {
   if (clientX < 28 || clientX > window.innerWidth - 28) edgeTouch = performance.now();
   else edgeTouch = -Infinity;
 }, { passive: true });
+feelTouch();
+feelScroll(app);
 document.body.classList.add('starting');
 setTimeout(() => document.body.classList.remove('starting'), 1200);
 render();
