@@ -10,7 +10,7 @@
 //   ✓ Ración entera y media — 12 / 7
 //   PRIMEROS DEL MENÚ PERSONALIZADO
 //   ✓ Plato del menú personalizado
-import { LISTS, DOCS, state, sameName, priceNumber } from './store.js?v=15';
+import { LISTS, DOCS, state, sameName, priceNumber } from './store.js?v=16';
 
 const ON = '✓';
 const OFF = '○';

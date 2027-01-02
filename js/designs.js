@@ -6,8 +6,8 @@
 // usar nada suyo fuera de una función.
 import {
   W, INK, GREEN, GOLD, CREAM, FONTS, rgb, put, wrap, fit, spaced, label, ornament, drawLogo, fueraBody, cakeName, columns, today, squeeze,
-} from './document.js?v=15';
-import { active, priceNumber, textsOf } from './store.js?v=15';
+} from './document.js?v=16';
+import { active, priceNumber, textsOf } from './store.js?v=16';
 
 /** Mezcla dos colores; con `t` = 0 queda el primero y con 1, el segundo. */
 function mix(a, b, t) {

@@ -1,12 +1,12 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber, textsOf,
-} from './store.js?v=15';
+} from './store.js?v=16';
 import {
   renderDocument, joinPages, toPdf, toStory, PALETTES, colorsOf, lookOf,
-} from './document.js?v=15';
-import { DESIGNS } from './designs.js?v=15';
-import { run, fold, unfold, changeScreen, settled, bottomSheet, feelTouch, feelScroll } from './motion.js?v=15';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=15';
+} from './document.js?v=16';
+import { DESIGNS } from './designs.js?v=16';
+import { run, fold, unfold, changeScreen, settled, bottomSheet, feelTouch, feelScroll } from './motion.js?v=16';
+import { toText, fromText, merge, replaceAll } from './transfer.js?v=16';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -191,6 +191,7 @@ function viewDocument(doc) {
   }[doc];
   const hasDishes = lists.some((l) => active(l).length);
   const area = h('main', { className: 'preview' });
+  const edit = () => go(editHash(doc));
   current.pdf = null;
   current.photo = null;
 
@@ -198,12 +199,12 @@ function viewDocument(doc) {
     h('header', { className: 'bar' },
       iconBtn('menu', 'Opciones', () => openOptions(doc, hasDishes)),
       h('h1', {}, title),
-      h('button', { type: 'button', className: 'icon-btn bar-edit', 'aria-label': 'Editar platos', onclick: () => openEdit(doc) }, icon('edit')),
+      h('button', { type: 'button', className: 'icon-btn bar-edit', 'aria-label': 'Editar platos', onclick: edit }, icon('edit')),
       iconBtn('home', 'Inicio', () => back('#/'))),
     area,
   );
   const looks = h('div', { className: 'looks' },
-    h('button', { type: 'button', className: 'btn main edit-btn', onclick: () => openEdit(doc) }, icon('edit'), 'Editar'));
+    h('button', { type: 'button', className: 'btn main edit-btn', onclick: edit }, icon('edit'), 'Editar'));
   area.before(looks);
 
   if (!hasDishes) {
@@ -213,7 +214,7 @@ function viewDocument(doc) {
       h('p', {}, saved
         ? 'Marca lo que quieras servir y aquí verás el resultado.'
         : 'Se guardan en la app, así que otro día solo tendrás que marcarlos.'),
-      h('button', { type: 'button', className: 'btn main', onclick: () => go(`#/editar/${doc}/${lists[0]}`) },
+      h('button', { type: 'button', className: 'btn main', onclick: edit },
         saved && button === 'Añadir platos' ? 'Editar platos' : button),
       doc === 'especial' && h('button', { type: 'button', className: 'btn', onclick: () => go('#/precio/especial') }, 'Título, precio y texto')));
     return;
@@ -295,20 +296,10 @@ function viewDocument(doc) {
 const sheetItem = (name, text, onclick, disabled) =>
   h('button', { type: 'button', className: 'sheet-item', onclick, disabled }, icon(name), text);
 
-/** Qué se puede editar en un documento. */
-function openEdit(doc) {
-  sheet.open(
-    h('h2', {}, 'Editar'),
-    ...DOCS[doc].lists.map((l) => sheetItem('edit', LISTS[l].short ?? LISTS[l].title, () => go(`#/editar/${doc}/${l}`))),
-    ...(doc === 'menu' ? [sheetItem('euro', 'Precio', () => go('#/precio'))] : []),
-    ...(doc === 'especial' ? [sheetItem('text', 'Título, precio y texto', () => go('#/precio/especial'))] : []),
-  );
-}
-
 function openOptions(doc, hasDishes) {
   sheet.open(
     h('h2', {}, DOCS[doc].title),
-    sheetItem('edit', 'Editar', () => openEdit(doc)),
+    sheetItem('edit', 'Editar', () => go(editHash(doc))),
     sheetItem('design', 'Cambiar diseño', () => openLook(doc, 'design')),
     sheetItem('colors', 'Cambiar colores', () => openLook(doc, 'palette')),
     ...(doc === 'especial' ? [
@@ -488,6 +479,7 @@ function saveFile(kind) {
   }
 }
 
+const editHash = (doc) => `#/editar/${doc}/${DOCS[doc].lists[0]}`;
 const hasActive = (doc) => DOCS[doc].lists.some((l) => active(l).length);
 
 /** Imprime un PDF ya preparado; `url` es su misma hoja en imagen. */
@@ -937,7 +929,16 @@ function viewEdit(doc, list) {
     h('div', { className: 'edit-sub' }, hint, sort),
     search,
     h('div', { className: 'card' }, items, nothing, addRow, addBox));
-  app.replaceChildren(editBar(parent), h('main', { className: 'edit' }, tabs || '', body));
+  // Lo que no son platos también se cambia desde aquí
+  const texts = { menu: ['euro', 'Precio', '#/precio'], especial: ['text', 'Título, precio y texto', '#/precio/especial'] }[doc];
+  const price = doc === 'menu' && priceNumber(textsOf(doc).price);
+  const textsRow = texts && h('div', { className: 'card texts' },
+    h('button', { type: 'button', className: 'home-row', onclick: () => go(texts[2]) },
+      h('span', { className: 'tile' }, icon(texts[0])),
+      h('span', { className: 'grow' }, texts[1]),
+      price && h('span', { className: 'value' }, `${price} €`),
+      icon('next')));
+  app.replaceChildren(editBar(parent), h('main', { className: 'edit' }, tabs || '', textsRow || '', body));
   if (cameFrom) {
     run(thumb, [{ transform: `translateX(${cameFrom.at * 100}%)` }, { transform: `translateX(${at * 100}%)` }], 340);
     run(body, [{ transform: `translateX(${cameFrom.side * 36}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 340);
@@ -1072,19 +1073,19 @@ function confirmCopy(data) {
 const HELP = [
   ['Preparar el menú de hoy', [
     'En la pantalla principal, entra en «Menú del día».',
-    'Pulsa «Editar», el botón verde con un lápiz, y elige «Primeros».',
+    'Pulsa «Editar», el botón verde con un lápiz. Se abre la lista de primeros.',
     'Marca los platos que sirves hoy y desmarca los demás. «Desmarcar todo» te deja empezar de cero.',
     'Pasa a «Segundos», «Postres» y «Tartas» con las pestañas de arriba y haz lo mismo.',
     'Pulsa la flecha de arriba a la izquierda para ver cómo ha quedado.',
   ], 'Todo se guarda solo. Lo que desmarcas no se borra: queda en la lista para otro día.'],
   ['Añadir un plato nuevo', [
-    'Entra en el menú, pulsa «Editar» y elige el apartado del plato, por ejemplo «Segundos».',
+    'Entra en el menú, pulsa «Editar» y elige arriba el apartado del plato, por ejemplo «Segundos».',
     'Baja hasta el final de la lista y pulsa «Añadir segundo nuevo».',
     'Escribe el nombre y pulsa «Añadir». Puedes añadir varios seguidos.',
     'Pulsa «Cerrar» cuando termines.',
   ], 'El plato nuevo queda marcado y sale ya en el menú.'],
   ['Buscar un plato', [
-    'Pulsa «Editar» y elige el apartado, por ejemplo «Segundos».',
+    'Pulsa «Editar» y elige arriba el apartado, por ejemplo «Segundos».',
     'Escribe una parte del nombre en «Buscar segundo», encima de la lista. No hacen falta tildes ni mayúsculas.',
     'Marca, cambia o elimina el plato desde ahí mismo.',
     'Pulsa la equis para volver a ver toda la lista.',
@@ -1098,31 +1099,31 @@ const HELP = [
     'Si te equivocas, pulsa «Deshacer» en el aviso de abajo. Desaparece a los pocos segundos.',
   ], 'Si solo quieres quitarlo hoy, desmárcalo en vez de eliminarlo.'],
   ['Ordenar los platos', [
-    'Pulsa «Editar», elige el apartado, por ejemplo «Primeros», y pulsa «Ordenar».',
+    'Pulsa «Editar», elige arriba el apartado, por ejemplo «Primeros», y pulsa «Ordenar».',
     'Mantén el dedo en las dos rayas que hay junto al plato y arrástralo arriba o abajo.',
     'Pulsa «Listo» cuando termines.',
   ], 'Los platos salen en ese mismo orden en el papel y en Instagram. Cuando hay dos columnas, se llena primero la de la izquierda.'],
   ['Cambiar el precio', [
-    'En «Menú del día», pulsa «Editar» y elige «Precio».',
+    'En «Menú del día», pulsa «Editar» y después «Precio», encima de los platos.',
     'Escribe el precio, por ejemplo 13 o 13,50.',
     'Si quieres, cambia también el texto que sale debajo.',
     'Pulsa «Guardar».',
   ], 'Aquí sí hay que pulsar «Guardar»: si vuelves atrás sin hacerlo, el precio no cambia.'],
   ['Preparar un menú personalizado', [
     'En la pantalla principal, entra en «Menú personalizado». Sirve para Navidad, grupos, celebraciones o un menú de fin de semana.',
-    'Pulsa «Editar», elige «Título, precio y texto», escribe el título y el precio, y aclara qué incluye, por ejemplo «Pan, bebida y postre o café incluidos». Después pulsa «Guardar».',
-    'Pulsa «Editar» otra vez, elige «Primeros» o «Segundos» y añade los platos.',
+    'Pulsa «Editar» y después «Título, precio y texto». Escribe el título y el precio, y aclara qué incluye, por ejemplo «Pan, bebida y postre o café incluidos». Después pulsa «Guardar».',
+    'Al guardar vuelves a la edición. Elige arriba «Primeros» o «Segundos» y añade los platos.',
     'Vuelve con la flecha para ver cómo ha quedado.',
     'Pulsa «PDF A4» o «Foto JPG», abajo, para descargarlo.',
   ], 'En iPhone se abre el menú de compartir: elige «Guardar en Archivos» para el PDF o «Guardar imagen» para la foto. El PDF es un folio A4 vertical entero, sin cortar. Tiene sus propios platos: lo que añades o marcas aquí no cambia el menú del día. Usa los mismos diseños y colores, y puedes elegir otros distintos para él. Si dejas vacío el precio o el texto, no salen.'],
   ['Preparar la carta de postres', [
     'En la pantalla principal, entra en «Carta de postres».',
-    'Pulsa «Editar» y elige «Postres» o «Tartas».',
+    'Pulsa «Editar» y elige arriba «Postres» o «Tartas».',
     'Marca lo que tengas y vuelve con la flecha.',
   ], 'Los postres y las tartas son los mismos en la carta y en el menú del día: si cambias uno, cambia en los dos. Escribe las tartas con el nombre completo, como «Tarta de queso»; en el menú saldrá solo «Queso».'],
   ['Preparar los platos fuera de carta', [
     'En la pantalla principal, entra en «Fuera de carta».',
-    'Pulsa «Editar» y elige «Platos» o «Raciones».',
+    'Pulsa «Editar» y elige arriba «Platos» o «Raciones».',
     'Pulsa «Añadir plato nuevo» o «Añadir ración nueva», escribe el nombre y el precio y pulsa «Añadir». En las raciones hay dos precios: entera y media.',
     'Marca los que tengas hoy y vuelve con la flecha.',
   ], 'Para cambiar el precio de un plato, pulsa su lápiz. Si lo dejas vacío, sale sin precio. Las raciones van en su propio apartado de la hoja, «Por raciones o medias raciones».'],
