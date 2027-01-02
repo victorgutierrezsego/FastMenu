@@ -6,7 +6,7 @@ App para preparar el menú del día, menús personalizados, la carta de postres 
 
 https://victorgutierrezsego.github.io/FastMenu/
 
-Para publicar un cambio, sube el número de versión (`fastmenu-v14` en `sw.js` y todos los `?v=14` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
+Para publicar un cambio, sube el número de versión (`fastmenu-v15` en `sw.js` y todos los `?v=15` de `index.html`, `sw.js` y `js/`) y después sube los archivos modificados a este repositorio. GitHub Pages actualiza la app en uno o dos minutos, y los móviles se ponen al día solos: la versión nueva se ve la siguiente vez que se abre la app, o la segunda.
 
 Son públicos el código, el logo y los diseños. La app empieza sin platos; los que añadas se guardan solo en tu móvil.
 
@@ -19,7 +19,8 @@ Instálala antes de meter los platos. En iPhone, la app instalada no comparte da
 
 ## Uso
 
-- **☰** abre las opciones: editar primeros, segundos, postres, tartas y precio, y descargar e imprimir.
+- **Editar**, el botón verde con un lápiz, abre los apartados de cada documento: platos, precio y, en el menú personalizado, título y texto.
+- **☰** abre las demás opciones: diseño, colores, impresión mixta y descargar.
 - Los platos marcados salen en el menú. Los desmarcados se conservan para otro día.
 - La papelera elimina el plato de la lista; puedes deshacerlo durante unos segundos.
 - Los postres y las tartas son los mismos en el menú del día y en la carta.
@@ -29,6 +30,7 @@ Instálala antes de meter los platos. En iPhone, la app instalada no comparte da
 - **Diseño** (encima de la hoja, o en ☰) elige entre ocho diseños para cada documento. Filete, Olivo, Gaceta y Azulejo fino van sobre papel blanco y gastan poca tinta. Todos menos el Original están en `js/designs.js`.
 - **Colores** (encima de la hoja, o en ☰) elige una paleta para cada documento, con cualquier diseño. «Verde» es la original. Las paletas están en `PALETTES`, en `js/document.js`.
 - En los demás documentos, el PDF es un folio A4 apaisado con dos copias A5 y una guía para cortar por la mitad. Imprime en horizontal y al 100 %.
+- **Impresión mixta** (en Imprimir o en ☰) une en un folio dos documentos distintos, por ejemplo el menú del día y «Fuera de carta».
 - En iPhone, **Imprimir** abre el menú de compartir; ahí se elige «Imprimir» (hace falta una impresora AirPrint).
 - **Buscar**, en cada apartado de edición con ocho platos o más, filtra la lista por nombre, sin distinguir tildes ni mayúsculas.
 - **Ordenar**, en cada apartado de edición, permite arrastrar los platos para cambiar su orden.
