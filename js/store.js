@@ -1,4 +1,4 @@
-// Datos de la app, guardados en el propio dispositivo.
+// Datos de la app. Cada móvil guarda su copia; cloud.js la mantiene al día con la nube.
 const KEY = 'fastmenu.v2';
 const OLD_KEY = 'fastmenu.v1';
 
@@ -9,7 +9,7 @@ export const LISTS = {
   tartas: { title: 'Tartas', one: 'tarta', fem: true, example: 'Tarta de queso' },
   fuera: { title: 'Fuera de carta', short: 'Platos', one: 'plato', priced: true },
   raciones: { title: 'Raciones', one: 'ración', fem: true, example: 'Calamares a la romana', priced: true, half: true },
-  // `copy` es su título en el mensaje para otro móvil, donde no puede repetirse
+  // `copy` es su nombre en la papelera, para no confundirlos con los del día
   primerosEspecial: { title: 'Primeros', one: 'primero', copy: 'Primeros del menú personalizado' },
   segundosEspecial: { title: 'Segundos', one: 'segundo', copy: 'Segundos del menú personalizado' },
 };
@@ -31,16 +31,18 @@ const read = (key) => {
   }
 };
 
+export const freshSettings = () => ({
+  price: '13',
+  note: 'Pan y una bebida incluidos en el precio',
+  especial: { title: 'Menú especial', price: '', note: '' },
+  designs: {},
+  colors: {},
+});
+
 function load() {
   const base = {
     lists: Object.fromEntries(Object.keys(LISTS).map((k) => [k, []])),
-    settings: {
-      price: '13',
-      note: 'Pan y una bebida incluidos en el precio',
-      especial: { title: 'Menú especial', price: '', note: '' },
-      designs: {},
-      colors: {},
-    },
+    settings: freshSettings(),
   };
   const saved = read(KEY);
   if (saved) {

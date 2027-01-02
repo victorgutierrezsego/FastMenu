@@ -1,12 +1,13 @@
 import {
   LISTS, DOCS, state, save, active, sameName, isoDay, priceNumber, textsOf,
-} from './store.js?v=16';
+} from './store.js?v=17';
 import {
   renderDocument, joinPages, toPdf, toStory, PALETTES, colorsOf, lookOf,
-} from './document.js?v=16';
-import { DESIGNS } from './designs.js?v=16';
-import { run, fold, unfold, changeScreen, settled, bottomSheet, feelTouch, feelScroll } from './motion.js?v=16';
-import { toText, fromText, merge, replaceAll } from './transfer.js?v=16';
+} from './document.js?v=17';
+import { DESIGNS } from './designs.js?v=17';
+import { run, fold, unfold, changeScreen, settled, bottomSheet, feelTouch, feelScroll } from './motion.js?v=17';
+import * as cloud from './cloud.js?v=17';
+import { accountViews } from './account.js?v=17';
 
 const app = document.getElementById('app');
 const sheet = bottomSheet(document.getElementById('sheet'));
@@ -28,7 +29,10 @@ const ICONS = {
   mixed: 'M3 5h18v14H3zM12 5v14M6 9h3M6 12h3M15 9h3M15 12h3M15 15h3',
   print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z',
   help: 'M12 3a9 9 0 100 18 9 9 0 000-18M9.6 9.6a2.5 2.5 0 114 2c-1 .7-1.6 1.1-1.6 2.1M12 16.8v.1',
-  move: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
+  person: 'M12 4a4 4 0 100 8 4 4 0 000-8M4.5 20.5c.6-4 3.7-6 7.5-6s6.9 2 7.5 6',
+  people: 'M9 5a3.5 3.5 0 100 7 3.5 3.5 0 000-7M2.5 19.5c.4-3.5 3-5.2 6.5-5.2s6.1 1.7 6.5 5.2M15.5 5.3a3.4 3.4 0 010 6.5M17.8 14.7c2.2.6 3.5 2.2 3.8 4.8',
+  lock: 'M5 11h14v9H5zM8 11V8a4 4 0 018 0v3M12 14.5v2',
+  clock: 'M12 3a9 9 0 100 18 9 9 0 000-18M12 7.5V12l3 2',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   sort: 'M5 9h14M5 15h14',
   search: 'M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13M15.3 15.3L20 20',
@@ -84,6 +88,7 @@ function toast(text, undo) {
 
 function persist() {
   if (!save()) toast('No se han podido guardar los cambios en este dispositivo');
+  cloud.changed();
 }
 
 /* ---------- Navegación ---------- */
@@ -119,15 +124,21 @@ window.addEventListener('popstate', (e) => {
 });
 
 let renderId = 0;
+let live = null; // pone al día la pantalla cuando llegan cambios de otro móvil
 function render(direction, y = 0) {
   renderId += 1;
   sheet.close();
   changeScreen(direction, () => {
     const [, page, arg, list] = location.hash.split('/');
-    if (page === 'ver' && DOCS[arg]) viewDocument(arg);
+    live = null;
+    if (!cloud.me()) account.viewEnter();
+    else if (page === 'ver' && DOCS[arg]) viewDocument(arg);
     else if (page === 'editar' && DOCS[arg]?.lists.includes(list)) viewEdit(arg, list);
     else if (page === 'precio') viewPrice(arg === 'especial' ? arg : 'menu');
-    else if (page === 'copiar') viewCopy();
+    else if (page === 'cuenta') account.viewAccount();
+    else if (page === 'personal' && cloud.isAdmin()) account.viewStaff();
+    else if (page === 'historial' && cloud.isAdmin()) account.viewLog();
+    else if (page === 'papelera' && cloud.isAdmin()) account.viewTrash();
     else if (page === 'ayuda') viewHelp();
     else viewHome();
     window.scrollTo(0, y);
@@ -144,6 +155,8 @@ const homeRow = (name, text, hash) => h('button', { type: 'button', className: '
   h('span', { className: 'tile' }, icon(name)), h('span', { className: 'grow' }, text), icon('next'));
 
 function viewHome() {
+  live = viewHome;
+  const status = h('small', { className: 'cloud-status' }, account.statusText());
   const menuText = (doc) => {
     const menu = DOCS[doc].lists;
     return menu.some((l) => active(l).length)
@@ -167,7 +180,9 @@ function viewHome() {
       entry('especial', DOCS.especial.lists.some((l) => active(l).length) ? `${textsOf('especial').title}: ${special}` : special),
       h('div', { className: 'card' },
         homeRow('help', 'Instrucciones', '#/ayuda'),
-        homeRow('move', 'Copiar platos a otro móvil', '#/copiar'))),
+        cloud.isAdmin() && homeRow('people', 'Personal', '#/personal'),
+        h('button', { type: 'button', className: 'home-row', onclick: () => go('#/cuenta') },
+          h('span', { className: 'tile' }, icon('person')), h('span', { className: 'grow' }, cloud.me().name, status), icon('next')))),
   );
 }
 
@@ -182,6 +197,12 @@ const keyNow = () => JSON.stringify([state.lists, state.settings, isoDay()]);
 const paper = (...content) => h('div', { className: 'paper' }, ...content);
 
 function viewDocument(doc) {
+  const drawn = keyNow();
+  live = () => {
+    if (keyNow() === drawn) return;
+    renderId += 1;
+    viewDocument(doc);
+  };
   const { title, lists } = DOCS[doc];
   const [first, button] = {
     menu: ['los primeros platos', 'Editar primeros'],
@@ -685,6 +706,8 @@ function viewEdit(doc, list) {
     let y = e.clientY;
     let from = y + window.scrollY;
     row.classList.add('dragging');
+    cloud.hold(true);
+    stop.signal.addEventListener('abort', () => cloud.hold(false));
 
     // Se mueve siempre la fila vecina: si se moviera la que se arrastra, se perdería el gesto
     const swapWith = (other, up) => {
@@ -796,7 +819,7 @@ function viewEdit(doc, list) {
             }),
             h('span', { className: 'name' }, dish.name, priced && h('small', {}, costText(dish)))),
           iconBtn('edit', `Cambiar ${dish.name}`, () => editDish(dish)),
-          iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish, row)),
+          cloud.isAdmin() && iconBtn('trash', `Eliminar ${dish.name}`, () => remove(dish, row)),
           h('button', {
             type: 'button',
             className: 'icon-btn mover',
@@ -945,6 +968,7 @@ function viewEdit(doc, list) {
     cameFrom = null;
   }
   draw();
+  live = () => draw();
 }
 
 /* ---------- Precio ---------- */
@@ -978,95 +1002,29 @@ function viewPrice(doc) {
     h('div', { className: 'edit-head' }, h('h1', {}, special ? 'Título, precio y texto' : 'Editar precio')), h('div', { className: 'card pad' }, form)));
 }
 
-/* ---------- Copiar platos entre móviles ---------- */
+/* ---------- Cuentas y nube ---------- */
 
-const countText = (lists) => Object.keys(LISTS).filter((l) => lists[l].length)
-  .map((l) => plural(lists[l].length, LISTS[l].one) + (l === 'fuera' ? ' fuera de carta' : DOCS.especial.lists.includes(l) ? ' del menú personalizado' : '')).join(', ');
+const account = accountViews({
+  h, icon, app, sheet, toast, go, back, render, editBar, field, clean, plural,
+  persisted: () => navigator.storage?.persist?.().catch(() => {}),
+});
 
-function viewCopy() {
-  const own = countText(state.lists);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(toText());
-      toast('Copiado. Pégalo en un mensaje para el otro móvil.');
-    } catch {
-      toast('No se ha podido copiar en este móvil');
-    }
-  };
-  const send = async () => {
-    try {
-      await navigator.share({ text: toText() });
-    } catch (e) {
-      if (e.name !== 'AbortError') copy();
-    }
-  };
-
-  const box = h('textarea', { name: 'text', rows: 6, placeholder: 'Pega aquí el mensaje', autocomplete: 'off', spellcheck: false });
-  const receive = h('form', {
-    onsubmit: (e) => {
-      e.preventDefault();
-      const data = fromText(box.value);
-      if (data.count) confirmCopy(data);
-      else toast(box.value.trim() ? 'Ese texto no contiene platos. Copia el mensaje entero.' : 'Pega primero el mensaje con los platos');
-    },
+cloud.on({
+  change: () => live?.(),
+  status: ({ waiting, offline }) => {
+    const line = app.querySelector('.cloud-status');
+    if (line) line.textContent = account.statusText();
+    if (offline && waiting && !warned) toast('Sin conexión: los cambios se enviarán después');
+    warned = !!offline;
   },
-  h('label', { className: 'field' }, 'Mensaje recibido', box),
-  h('div', { className: 'row' },
-    navigator.clipboard?.readText && h('button', {
-      type: 'button',
-      className: 'btn',
-      onclick: async () => {
-        try {
-          box.value = await navigator.clipboard.readText();
-        } catch {
-          box.focus();
-          toast('Mantén pulsado el recuadro y elige «Pegar»');
-        }
-      },
-    }, 'Pegar'),
-    h('button', { className: 'btn main' }, 'Continuar')));
-
-  app.replaceChildren(editBar('#/'), h('main', { className: 'edit' },
-    h('div', { className: 'edit-head' }, h('h1', {}, 'Copiar platos')),
-    h('p', { className: 'hint' }, 'Pasa todos tus platos y el precio de un móvil a otro con un mensaje.'),
-    h('section', { className: 'card pad' },
-      h('h2', {}, 'Enviar mis platos'),
-      h('p', { className: 'hint' }, own ? `Se enviarán ${own}.` : 'Todavía no hay platos que enviar.'),
-      h('div', { className: 'stack' },
-        navigator.share && h('button', { type: 'button', className: 'btn main', disabled: !own, onclick: send }, icon('share'), 'Enviar platos'),
-        h('button', { type: 'button', className: navigator.share ? 'btn' : 'btn main', disabled: !own, onclick: copy }, icon('copy'), 'Copiar mensaje'))),
-    h('section', { className: 'card pad' },
-      h('h2', {}, 'Recibir platos'),
-      h('p', { className: 'hint' }, 'Copia el mensaje que te han enviado y pégalo aquí.'),
-      receive)));
-}
-
-function confirmCopy(data) {
-  const empty = !countText(state.lists);
-  const apply = async (change) => {
-    const before = structuredClone(state);
-    const text = change();
-    persist();
-    back('#/');
-    toast(text, () => { Object.assign(state, before); persist(); render(); });
-  };
-  const replace = () => apply(() => { replaceAll(data); return 'Platos guardados en este móvil'; });
-  const add = () => apply(() => {
-    const n = merge(data);
-    return n ? `${plural(n, 'plato')} ${n === 1 ? 'añadido' : 'añadidos'}` : 'Ya tenías todos esos platos';
-  });
-  sheet.open(
-    h('h2', {}, 'Platos recibidos'),
-    h('p', { className: 'hint' }, `${countText(data.lists)}.`),
-    h('div', { className: 'stack' }, empty
-      ? h('button', { type: 'button', className: 'btn main', onclick: replace }, 'Guardar en este móvil')
-      : [
-        h('button', { type: 'button', className: 'btn main', onclick: add }, 'Añadir los que faltan'),
-        h('button', { type: 'button', className: 'btn', onclick: replace }, 'Sustituir todos mis platos'),
-        h('p', { className: 'hint' }, 'Al sustituir, también cambia el precio y desaparecen los platos que solo estén en este móvil.'),
-      ]),
-  );
-}
+  out: (reason) => {
+    history.replaceState({ depth: 0 }, '', '#/');
+    depth = 0;
+    render();
+    toast(reason === 'blocked' ? 'Tu cuenta está bloqueada. Habla con el administrador.' : 'Tienes que volver a entrar');
+  },
+});
+let warned = false;
 
 /* ---------- Instrucciones ---------- */
 
@@ -1094,10 +1052,10 @@ const HELP = [
     'Pulsa el lápiz que hay junto al plato.',
     'Corrige el nombre y pulsa «Guardar».',
   ]],
-  ['Eliminar un plato', [
+  ['Eliminar un plato (solo el administrador)', [
     'Pulsa la papelera que hay junto al plato.',
     'Si te equivocas, pulsa «Deshacer» en el aviso de abajo. Desaparece a los pocos segundos.',
-  ], 'Si solo quieres quitarlo hoy, desmárcalo en vez de eliminarlo.'],
+  ], 'Si solo quieres quitarlo hoy, desmárcalo en vez de eliminarlo. Lo eliminado queda 30 días en «Personal», «Papelera».'],
   ['Ordenar los platos', [
     'Pulsa «Editar», elige arriba el apartado, por ejemplo «Primeros», y pulsa «Ordenar».',
     'Mantén el dedo en las dos rayas que hay junto al plato y arrástralo arriba o abajo.',
@@ -1155,15 +1113,25 @@ const HELP = [
     'Pulsa «Compartir imagen» y elige Instagram en el menú que se abre.',
     'Elige «Historia» y publícala desde Instagram.',
   ], 'El menú del día y «Fuera de carta» llevan la fecha de hoy. Si Instagram no aparece, guarda la imagen en el móvil y añádela a tu historia desde Instagram.'],
-  ['Copiar los platos a otro móvil', [
-    'En el móvil que ya tiene los platos, entra en «Copiar platos a otro móvil» desde la pantalla principal.',
-    'Pulsa «Enviar platos» y mándalo, por ejemplo, por WhatsApp.',
-    'En el otro móvil, copia el mensaje entero, abre la app y entra también en «Copiar platos a otro móvil».',
-    'Pégalo en el recuadro y pulsa «Continuar».',
-    'Elige si quieres añadir los platos que faltan o sustituirlos todos.',
-  ], 'Es una copia, no una conexión: lo que cambies después en un móvil no cambia en el otro. También te sirve como copia de seguridad.'],
+  ['Crear una cuenta para alguien del personal (solo el administrador)', [
+    'En la pantalla principal, entra en «Personal» y pulsa «Crear una cuenta».',
+    'Escribe su nombre y un usuario corto, sin espacios. La app propone una contraseña; puedes cambiarla.',
+    'Pulsa «Crear» y después «Enviar», para mandarle los datos solo a esa persona.',
+    'En su móvil, abre la app y entra con ese usuario y esa contraseña. Solo hace falta una vez.',
+  ], 'Crea una cuenta para cada persona, y no una para todos: así, cuando alguien se vaya, cierras solo la suya.'],
+  ['Bloquear o borrar una cuenta (solo el administrador)', [
+    'Entra en «Personal» y toca a la persona.',
+    'Pulsa «Bloquear» para que no pueda entrar, o «Borrar la cuenta» si no va a volver.',
+  ], 'Si su móvil no tiene conexión, le llega en cuanto la recupere. Mientras tanto ve lo que tenía, pero sus cambios ya no se aceptan. Si alguien olvida la contraseña, desde ahí mismo le pones otra.'],
+  ['Ver quién ha cambiado algo o recuperar un plato (solo el administrador)', [
+    'Entra en «Personal».',
+    'En «Historial» están los cambios de los últimos 90 días, con el nombre de quien los hizo.',
+    'En «Papelera», pulsa «Recuperar» junto al plato.',
+  ]],
+  ['Trabajar sin conexión', [],
+    'Puedes ver, editar e imprimir sin internet. Los cambios se envían solos al recuperar la conexión; en la pantalla principal, debajo de tu nombre, pone si queda algo por enviar. Si dos personas cambian lo mismo, vale lo último que se cambió.'],
   ['Dónde se guardan los datos', [],
-    'Los platos y el precio se guardan solo en este móvil. Se pierden si desinstalas la app o borras los datos del navegador. Una vez instalada, la app funciona también sin internet.'],
+    'Los platos, los precios y los diseños se guardan en la nube y son los mismos para todo el personal. Cada móvil tiene además una copia. Si cambias de móvil, instala la app y entra con tu usuario.'],
 ];
 
 function viewHelp() {
